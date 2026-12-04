@@ -1,0 +1,70 @@
+use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ChangedPayload {
+    paths: Vec<String>,
+    count: usize,
+}
+
+/// Debounce window: OMP writes a session file in bursts (one line per record), and Windows
+/// fires several events per burst. 250 ms collapses a burst into one re-scan.
+const DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// Watches the sessions tree and emits `index://changed` once per burst.
+/// The watcher is moved into the thread so it outlives this call.
+pub fn spawn_watcher(app: AppHandle, root: PathBuf) -> Result<(), String> {
+    if !root.is_dir() {
+        return Err(format!("sessions root missing: {}", root.display()));
+    }
+    let (tx, rx) = channel();
+    let mut watcher = RecommendedWatcher::new(
+        move |result| {
+            let _ = tx.send(result);
+        },
+        Config::default(),
+    )
+    .map_err(|e| format!("watcher: {e}"))?;
+
+    watcher
+        .watch(&root, RecursiveMode::Recursive)
+        .map_err(|e| format!("watch {}: {e}", root.display()))?;
+
+    std::thread::spawn(move || {
+        let _watcher = watcher; // kept alive for the thread's lifetime
+        let mut pending: BTreeSet<String> = BTreeSet::new();
+
+        loop {
+            match rx.recv_timeout(DEBOUNCE) {
+                Ok(Ok(Event { paths, .. })) => {
+                    for path in paths {
+                        if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                            pending.insert(path.display().to_string());
+                        }
+                    }
+                }
+                Ok(Err(_)) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    if pending.is_empty() {
+                        continue;
+                    }
+                    let paths: Vec<String> = std::mem::take(&mut pending).into_iter().collect();
+                    let payload = ChangedPayload {
+                        count: paths.len(),
+                        paths,
+                    };
+                    let _ = app.emit("index://changed", payload);
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+
+    Ok(())
+}

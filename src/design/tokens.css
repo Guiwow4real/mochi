@@ -1,0 +1,157 @@
+/* ============================================================================
+   tokens.css — base, type, and the utilities no component library expresses
+   (Q §5). Nothing here is a component.
+
+   Colours, shape, space, elevation and motion all come from design/palette.ts
+   as CSS custom properties at boot. This file only consumes them.
+   ========================================================================== */
+
+:root {
+  --font-ui: 'IBM Plex Sans', 'Segoe UI Variable Text', 'Segoe UI', 'Noto Sans SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', ui-monospace, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---- type scale (Q §5) -------------------------------------------------- */
+.t-title-lg { font-size: 1.625rem; line-height: 2.0rem; font-weight: 500; letter-spacing: -0.022em; }
+.t-title-md { font-size: 1.0rem; line-height: 1.5rem; font-weight: 500; letter-spacing: -0.011em; }
+.t-title-sm { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; letter-spacing: -0.006em; }
+.t-body-lg  { font-size: 0.875rem; line-height: 1.4375rem; }
+.t-body-md  { font-size: 0.8125rem; line-height: 1.25rem; }
+.t-body-sm  { font-size: 0.75rem; line-height: 1.125rem; }
+.t-label-lg { font-size: 0.8125rem; line-height: 1.125rem; font-weight: 500; }
+.t-label-md { font-size: 0.6875rem; line-height: 1.0rem; font-weight: 500; letter-spacing: 0.04em; }
+.t-label-sm { font-size: 0.625rem; line-height: 0.875rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+.t-mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+}
+.t-num { font-variant-numeric: tabular-nums; }
+
+/* ---- hierarchy helpers ------------------------------------------------- */
+.t-1 { color: var(--text); }
+.t-2 { color: var(--text-2); }
+.t-3 { color: var(--text-3); }
+.t-4 { color: var(--text-4); }
+
+/* ---- utility 1: flat surfaces, elevation only for popovers (Q §7) ------- */
+[data-elevation='0'] { background: var(--bg); box-shadow: none; }
+[data-elevation='1'] { background: var(--surface); box-shadow: none; }
+[data-elevation='2'] { background: var(--surface-2); box-shadow: none; }
+[data-elevation='3'] { background: var(--surface-3); box-shadow: none; }
+[data-elevation='4'] { background: var(--surface-3); box-shadow: var(--shadow-pop); }
+
+/* ---- utility 2: state layer ------------------------------------------- */
+.m3-state-layer {
+  position: relative;
+  isolation: isolate;
+}
+.m3-state-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--md-motion-micro) var(--md-ease-emphasized);
+}
+.m3-state-layer:hover::after { opacity: 0.06; }
+.m3-state-layer:active::after { opacity: 0.10; }
+
+/* ---- utility 3: shape transition for expand/collapse -------------------- */
+.m3-shape-anim {
+  transition: border-radius var(--md-motion-state) var(--md-ease-emphasized);
+}
+
+/* ---- thread column: prose is measured, code escapes (Q §3) -------------- */
+.m3-thread {
+  display: grid;
+  grid-template-columns: 1fr min(78ch, 100%) 1fr;
+}
+.m3-thread > .m3-measure { grid-column: 2; min-width: 0; }
+.m3-thread > .m3-wide { grid-column: 1 / -1; min-width: 0; }
+
+/* ---- diff rows --------------------------------------------------------- */
+.m3-diff { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--bg-sunken); }
+.m3-diff-row { display: grid; grid-template-columns: 34px 14px 1fr; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.1875rem; }
+.m3-diff-row[data-kind='add'] { background: var(--diff-add); }
+.m3-diff-row[data-kind='del'] { background: var(--diff-del); }
+.m3-diff-row[data-kind='ctx'] { background: transparent; }
+.m3-diff-gutter { color: var(--text-4); text-align: right; padding-right: 10px; user-select: none; font-size: 0.6875rem; }
+.m3-diff-marker { color: var(--text-4); user-select: none; }
+.m3-diff-row[data-kind='add'] .m3-diff-text { color: var(--ok); }
+.m3-diff-row[data-kind='del'] .m3-diff-text { color: var(--err); }
+.m3-diff-text { white-space: pre; overflow-x: auto; color: var(--text-2); padding-right: 12px; }
+
+/* ---- selection + caret -------------------------------------------------- */
+::selection { background: var(--accent-bg); color: var(--text); }
+input, textarea { caret-color: var(--accent); }
+
+/* ---- motion (emil: strong ease-out, UI stays under 300ms) --------------- */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* ---- focus ring (Q §7): 2px accent at 2px offset, never removed --------- */
+:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
+/* ---- reduced motion ---------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- scrollbars -------------------------------------------------------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-mid) transparent;
+}
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--line-mid);
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+
+/* ---- fixture chrome (dev page, not part of the app) -------------------- */
+.spike-shell { display: flex; flex-direction: column; gap: var(--md-space-7); padding: var(--md-space-7); }
+.spike-section {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--md-space-6);
+  background: var(--surface);
+}
+.spike-label { color: var(--text-3); }
+.spike-swatches { display: flex; gap: 2px; flex-wrap: wrap; }
+.spike-swatch { width: 44px; height: 44px; border-radius: var(--r-xs); }

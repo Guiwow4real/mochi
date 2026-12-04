@@ -1,0 +1,231 @@
+//! Live session follower: tails one `.jsonl` file and emits the events appended to it.
+//!
+//! The point is the CLI and the window showing the same conversation. OMP appends every
+//! message to the session file, so reading the tail is enough — no second protocol, no
+//! coupling to the TUI, and it works while this window only has the file open read-only.
+//!
+//! Polling beats inotify here: it survives the file being rewritten (offset reset), it costs
+//! one `stat` per tick when idle, and it cannot miss a write that lands between watcher events.
+
+use std::fs::File;
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter};
+
+use super::scan::{events_from_line, SessionEvent};
+
+const TICK: Duration = Duration::from_millis(400);
+
+/// (canonical path for reading, the string the UI asked for — echoed back so it can match)
+pub type Target = Arc<Mutex<Option<(PathBuf, String)>>>;
+
+pub fn new_target() -> Target {
+    Arc::new(Mutex::new(None))
+}
+
+/// Points the follower at one session file, or at nothing. Paths outside `root` are refused.
+pub fn set_target(root: &Path, target: &Target, path: Option<&str>) -> Result<(), String> {
+    let next = match path {
+        None => None,
+        Some(candidate) => {
+            let canonical_root = root.canonicalize().map_err(|e| format!("sessions root: {e}"))?;
+            let canonical = PathBuf::from(candidate)
+                .canonicalize()
+                .map_err(|e| format!("session file: {e}"))?;
+            if !canonical.starts_with(&canonical_root) {
+                return Err("refused: path is outside the sessions root".into());
+            }
+            // Windows canonicalise returns \?\-prefixed paths; the UI matches on what it sent
+            Some((canonical, candidate.to_string()))
+        }
+    };
+    *target.lock().map_err(|_| "follow target poisoned")? = next;
+    Ok(())
+}
+
+struct Cursor {
+    path: PathBuf,
+    offset: u64,
+    pending: String,
+}
+
+impl Cursor {
+    fn new(path: PathBuf) -> Self {
+        let offset = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        Self { path, offset, pending: String::new() }
+    }
+}
+
+/// Reads whatever was appended since the last tick. Returns (events, reset).
+fn drain(cursor: &mut Cursor) -> (Vec<SessionEvent>, bool) {
+    let size = match std::fs::metadata(&cursor.path) {
+        Ok(meta) => meta.len(),
+        Err(_) => return (Vec::new(), false),
+    };
+
+    let mut reset = false;
+    if size < cursor.offset {
+        // the session was rewritten or rotated: start over and let the UI rebuild
+        cursor.offset = 0;
+        cursor.pending.clear();
+        reset = true;
+    }
+    if size == cursor.offset {
+        return (Vec::new(), reset);
+    }
+
+    let mut file = match File::open(&cursor.path) {
+        Ok(f) => f,
+        Err(_) => return (Vec::new(), reset),
+    };
+    if file.seek(SeekFrom::Start(cursor.offset)).is_err() {
+        return (Vec::new(), reset);
+    }
+
+    let mut reader = BufReader::new(file);
+    let mut chunk = String::new();
+    if reader.read_to_string(&mut chunk).is_err() {
+        return (Vec::new(), reset);
+    }
+    cursor.offset = size;
+
+    let mut buffer = std::mem::take(&mut cursor.pending);
+    buffer.push_str(&chunk);
+
+    let mut events = Vec::new();
+    let mut start = 0usize;
+    for (index, byte) in buffer.bytes().enumerate() {
+        if byte != b'\n' {
+            continue;
+        }
+        let line = &buffer[start..index];
+        start = index + 1;
+        if line.trim().is_empty() {
+            continue;
+        }
+        events.extend(events_from_line(line));
+    }
+    cursor.pending = buffer[start..].to_string();
+    (events, reset)
+}
+
+/// One thread for the whole app. It sleeps until a target is set, so an idle window is free.
+pub fn spawn(app: AppHandle, target: Target) {
+    thread::spawn(move || {
+        let mut cursor: Option<Cursor> = None;
+        loop {
+            let wanted = target.lock().ok().and_then(|guard| guard.clone());
+
+            match wanted {
+                None => {
+                    cursor = None;
+                }
+                Some((canonical, requested)) => {
+                    let same = cursor.as_ref().map(|c| c.path == canonical).unwrap_or(false);
+                    if !same {
+                        cursor = Some(Cursor::new(canonical.clone()));
+                    }
+                    if let Some(state) = cursor.as_mut() {
+                        let (events, reset) = drain(state);
+                        if reset || !events.is_empty() {
+                            let _ = app.emit(
+                                "session://append",
+                                serde_json::json!({
+                                    "path": requested,
+                                    "events": events,
+                                    "reset": reset,
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
+
+            thread::sleep(TICK);
+        }
+    });
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn temp_session(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("mochi-follow-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, b"").unwrap();
+        path
+    }
+
+    fn message(role: &str, text: &str) -> String {
+        format!(
+            "{{\"type\":\"message\",\"message\":{{\"role\":\"{role}\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}\n"
+        )
+    }
+
+    #[test]
+    fn drain_reads_only_what_was_appended() {
+        let path = temp_session("append.jsonl");
+        let mut cursor = Cursor::new(path.clone());
+
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(message("user", "hi").as_bytes()).unwrap();
+        file.flush().unwrap();
+
+        let (events, reset) = drain(&mut cursor);
+        assert!(!reset);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "user");
+        assert_eq!(events[0].text, "hi");
+
+        // nothing new → nothing emitted
+        let (again, _) = drain(&mut cursor);
+        assert!(again.is_empty());
+
+        // a second append is picked up, still without replaying the first
+        file.write_all(message("assistant", "hello").as_bytes()).unwrap();
+        file.flush().unwrap();
+        let (next, _) = drain(&mut cursor);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].text, "hello");
+    }
+
+    #[test]
+    fn a_partial_line_waits_for_its_newline() {
+        let path = temp_session("partial.jsonl");
+        let mut cursor = Cursor::new(path.clone());
+        let line = message("assistant", "streamed");
+        let (head, tail) = line.split_at(20);
+
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(head.as_bytes()).unwrap();
+        file.flush().unwrap();
+        assert!(drain(&mut cursor).0.is_empty(), "no event before the line ends");
+
+        file.write_all(tail.as_bytes()).unwrap();
+        file.flush().unwrap();
+        let (events, _) = drain(&mut cursor);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].text, "streamed");
+    }
+
+    #[test]
+    fn a_rewritten_file_reports_reset() {
+        let path = temp_session("rewrite.jsonl");
+        let mut cursor = Cursor::new(path.clone());
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(message("user", "first").as_bytes()).unwrap();
+        file.flush().unwrap();
+        assert_eq!(drain(&mut cursor).0.len(), 1);
+
+        std::fs::write(&path, b"").unwrap();
+        let (events, reset) = drain(&mut cursor);
+        assert!(reset, "a shorter file means it was rewritten");
+        assert!(events.is_empty());
+    }
+}

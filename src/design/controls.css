@@ -1,0 +1,216 @@
+/* Component layer for Mochi — plain CSS on M3 tokens.
+   Every selector here is a Mochi control, not a vendor's. */
+
+/* Alignment rule (F §2a): text that sits on one line shares a single line-height.
+   Font size may differ; line-height may not, or the baselines drift apart. */
+.row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: baseline;   /* text in a row aligns on its baseline, not its box */
+  row-gap: 12px;
+}
+/* Rows where a text label sits beside a non-text block (palette swatches) align on centres. */
+.row-blocks {
+  align-items: center;
+}
+
+/* ---- buttons ------------------------------------------------------------ */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 32px; padding: 0 16px; border-radius: var(--md-shape-sm);
+  border: 1px solid transparent; background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary); font: 500 0.875rem/20 inherit; letter-spacing: .1px;
+  line-height: 20px;
+  cursor: pointer; position: relative; isolation: isolate;
+}
+.btn::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; background: currentColor;
+  opacity: 0; pointer-events: none; transition: opacity 100ms var(--md-ease-emphasized);
+}
+.btn:hover::after { opacity: .08 }
+.btn:active::after { opacity: .12 }
+.btn.tonal { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container) }
+.btn.outlined { background: transparent; color: var(--md-sys-color-primary); border-color: var(--md-sys-color-outline) }
+.btn.text { background: transparent; color: var(--md-sys-color-primary) }
+.btn.icon {
+  width: 32px; padding: 0; border-radius: var(--md-shape-full);
+  background: transparent; color: var(--md-sys-color-on-surface-variant);
+}
+.btn:disabled { opacity: .38; pointer-events: none }
+
+/* ---- text field --------------------------------------------------------- */
+.field { display: grid; gap: 4px }
+.field > .lbl, .combo > .lbl { font: 500 0.75rem/16 inherit; letter-spacing: .5px; color: var(--md-sys-color-on-surface-variant) }
+.field > input {
+  height: 36px; padding: 0 12px; border-radius: var(--md-shape-sm);
+  border: 1px solid var(--md-sys-color-outline); background: transparent;
+  color: var(--md-sys-color-on-surface); font: 400 0.875rem/20 inherit;
+}
+.field > input:focus-visible {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+}
+.field > input[aria-invalid='true'] { border-color: var(--md-sys-color-error) }
+.field > .help { font: 400 0.75rem/18 inherit; color: var(--md-sys-color-on-surface-variant) }
+.field > .help.error { color: var(--md-sys-color-error) }
+
+/* ---- dialog + menu (native platform overlays) --------------------------- */
+dialog.m3 {
+  padding: 24px; border: none; border-radius: var(--md-shape-lg); max-width: 560px;
+  background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-elev-2);
+}
+dialog.m3::backdrop { background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent) }
+dialog.m3 h2 { margin: 0 0 4px; font: 500 1.375rem/28 inherit }
+dialog.m3 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px }
+
+[popover].menu {
+  inset: auto; margin: 0; padding: 4px; min-width: 200px;
+  border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-shape-sm);
+  background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-elev-1);
+}
+[popover].menu button {
+  display: block; width: 100%; text-align: left; padding: 8px 12px; border: none;
+  border-radius: var(--md-shape-xs); background: none; color: inherit;
+  font: 400 0.875rem/20 inherit; cursor: pointer;
+}
+[popover].menu button:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent) }
+
+/* ---- table + windowed list --------------------------------------------- */
+.tbl { width: 100%; border-collapse: collapse; font: 400 0.875rem/20 inherit; font-variant-numeric: tabular-nums }
+.tbl th, .tbl td { vertical-align: middle; line-height: 20px }
+.tbl td > :first-child { vertical-align: baseline }
+.tbl th {
+  position: sticky; top: 0; z-index: 1; text-align: left; padding: 8px 12px;
+  background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant);
+  font: 500 0.75rem/16 inherit; letter-spacing: .5px; border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.tbl td { padding: 6px 12px; border-bottom: 1px solid var(--md-sys-color-outline-variant) }
+/* Inside a table cell a badge must be inline-block on the cell's own line box:
+   a fixed-height flex box aligns its text above the baseline it sits next to. */
+.badge {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  /* inherit the cell's line box: an 11px/20px inner box drifts against 13px/20px text */
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+.badge.error {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+}
+.tbl td.num { text-align: right }
+.tbl tbody tr:hover td { background: var(--md-sys-color-surface-container-low) }
+
+.vlist { overflow: auto; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-shape-md); position: relative }
+.vlist-header {
+  position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 200px 160px 110px 90px;
+  background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant);
+  font: 500 0.75rem/16 inherit; letter-spacing: .5px; padding: 8px 12px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.vlist [data-testid='vrow'] { display: grid; grid-template-columns: 200px 160px 110px 90px; align-items: center }
+.vlist [data-testid='vrow'] > * { padding: 0 12px; font-size: 0.875rem }
+.vlist [data-testid='vrow'] { border-bottom: 1px solid var(--md-sys-color-outline-variant) }
+
+/* ---- combobox ----------------------------------------------------------- */
+.combo { position: relative; display: grid; gap: 4px; width: 320px }
+.combo-row {
+  display: flex;
+  align-items: baseline;   /* input text and its trailing accessories share one baseline */
+  gap: 8px;
+}
+.combo-input {
+  flex: 1; height: 36px; padding: 0 12px; border-radius: var(--md-shape-sm);
+  border: 1px solid var(--md-sys-color-outline); background: transparent;
+  color: var(--md-sys-color-on-surface); font: 400 0.875rem/20 inherit;
+  line-height: 20px;   /* explicit: `normal` cannot be compared across controls */
+}
+.combo-input:focus-visible {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+}
+.combo-value {
+  font-size: 0.6875rem;
+  line-height: 20px;
+  white-space: nowrap;     /* a value that wraps is a value you cannot read */
+  flex: 0 0 auto;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.combo-list {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin: 4px 0 0; padding: 4px;
+  list-style: none; background: var(--md-sys-color-surface-container);
+  border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-shape-sm);
+  box-shadow: var(--md-elev-1); max-height: 320px; overflow: auto;
+}
+.combo-option {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; border-radius: var(--md-shape-xs); font: 400 0.875rem/20 inherit; cursor: pointer;
+}
+.combo-option.active { background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) }
+.combo-hint { font-size: 0.6875rem; color: var(--md-sys-color-on-surface-variant) }
+
+/* ---- tabs --------------------------------------------------------------- */
+.tabs { display: grid; gap: 8px }
+.tabs > [role='tablist'], .tabs { position: relative }
+.tab {
+  height: 32px; padding: 0 12px; border: none; background: none; cursor: pointer;
+  border-bottom: 2px solid transparent; color: var(--md-sys-color-on-surface-variant);
+  font: 500 0.875rem/20 inherit;
+}
+.tab[aria-selected='true'] { color: var(--md-sys-color-primary); border-bottom-color: var(--md-sys-color-primary) }
+.tabs-panel { padding: 8px 0; font: 400 0.875rem/21 inherit; color: var(--md-sys-color-on-surface-variant) }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 4px }
+.tabs-panel { flex-basis: 100% }
+
+/* ---- command palette ---------------------------------------------------- */
+dialog.palette {
+  padding: 0; border: none; border-radius: var(--md-shape-lg); width: 640px; max-width: 80vw;
+  background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-elev-3); margin-top: 15vh;
+}
+dialog.palette::backdrop { background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent) }
+.palette-input {
+  width: 100%; height: 56px; padding: 0 20px; border: none; background: transparent;
+  color: inherit; font: 400 1.0rem/24 inherit; outline: none;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.palette-list { list-style: none; margin: 0; padding: 8px; max-height: 320px; overflow: auto }
+.palette-item {
+  display: flex; justify-content: space-between; padding: 10px 12px;
+  border-radius: var(--md-shape-xs); font: 400 0.875rem/20 inherit; cursor: pointer;
+}
+.palette-item.active { background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) }
+.palette-group { font-size: 0.6875rem; color: var(--md-sys-color-on-surface-variant) }
+.palette-empty { padding: 12px; font-size: 0.8125rem; color: var(--md-sys-color-on-surface-variant) }
+
+/* ---- chrome + fixture --------------------------------------------------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+  border-radius: var(--md-shape-full); background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container); font: 500 0.75rem/20 inherit;
+  line-height: 20px;
+}
+.rail { display: grid; gap: 4px; padding: 8px; align-content: start }
+.rail a {
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px;
+  border-radius: var(--md-shape-full); color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none; font: 500 0.875rem/20 inherit;
+}
+.rail a[aria-current='page'] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container) }
+.layout { display: grid; grid-template-columns: 208px 1fr; min-height: 100vh }
+.fixture { display: grid; gap: 24px; padding: 24px; align-content: start }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center }
+.muted { color: var(--md-sys-color-on-surface-variant) }
+.section {
+  border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-shape-lg);
+  padding: 20px; background: var(--md-sys-color-surface-container-lowest);
+}
+.section > h2 { margin: 0 0 12px; font: 500 1.0rem/24 inherit }

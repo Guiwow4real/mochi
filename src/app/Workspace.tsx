@@ -1,0 +1,1763 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { Icon } from './icons'
+import type { RunState } from './Shell'
+import { setChrome } from './chromeStore'
+import { projectName, relativeTime, sessionLabel } from './sessionMeta'
+import { ensureIndex, getSnapshotRows, invalidate, useSessionStore } from './sessionStore'
+import { ConfirmDialog } from './Dialog'
+import { launch, magnetize, ripple } from './motion'
+import { beginBusy, endBusy } from './busy'
+import {
+  lastSession,
+  memoryKeyFor,
+  readMemory,
+  readOpenToolKeys,
+  readSessionEvents,
+  rememberLast,
+  readSetting,
+  writeDraft,
+  writeSessionEvents,
+  writeSetting,
+  writeOpenToolKeys,
+  writeScroll,
+} from './memory'
+import { Markdown } from './Markdown'
+
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+type Block =
+  | { kind: 'user'; id: string; text: string }
+  | { kind: 'assistant'; id: string; text: string }
+  | { kind: 'thought'; id: string; text: string }
+  | {
+      kind: 'tool'
+      id: string
+      name: string
+      title: string
+      status: 'pending' | 'in_progress' | 'completed' | 'failed'
+      input?: string
+      output?: string
+      locations?: string[]
+      /** our own clock: ACP carries no timings, and an estimate beats nothing */
+      startedAt?: number
+      endedAt?: number
+    }
+  | {
+      kind: 'permission'
+      id: string
+      requestId: unknown
+      title: string
+      command?: string
+      options: Array<{ optionId: string; name: string; kind: string }>
+      answered?: string
+    }
+  | { kind: 'error'; id: string; text: string }
+  | { kind: 'footer'; id: string; text: string }
+
+type Status = 'idle' | 'starting' | 'ready' | 'running' | 'exited'
+type Usage = { used: number; size: number; cost: number; currency: string }
+type PlanEntry = { content: string; status: string; priority?: string }
+type ConfigOption = { id: string; name?: string; currentValue?: string; options?: Array<{ value: string; name?: string }> }
+
+let counter = 0
+const nextId = () => `b${++counter}`
+
+/** The session the engine currently has open. Survives navigation; the host is a singleton. */
+let attachedSession: string | null = null
+
+/** A message typed before the session was attached; sent as soon as the engine takes it. */
+let pendingPrompt: string | null = null
+
+/** Bounds for replayed history: the newest blocks win, text per block is clamped. */
+const MAX_BLOCKS = 600
+/** Rendered per page. Everything stays in memory; only this many blocks reach the DOM. */
+const PAGE_BLOCKS = 80
+const MAX_TEXT = 24_000
+
+function clampText(text: string): string {
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… truncated` : text
+}
+
+function bound(list: Block[]): Block[] {
+  return list.length > MAX_BLOCKS ? list.slice(list.length - MAX_BLOCKS) : list
+}
+
+/** ACP carries content as `{content: [{text}]}`; read it by narrowing, not by asserting. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map(textOf).join('')
+  if (!isRecord(content)) return ''
+  if (typeof content.text === 'string') return content.text
+  const blocks = content.content
+  if (Array.isArray(blocks)) return blocks.map(textOf).join('')
+  if (isRecord(blocks)) return textOf(blocks)
+  return ''
+}
+
+/** `[{optionId, name, kind}]` from an unknown array, dropping anything malformed. */
+function optionList(value: unknown): Array<{ optionId: string; name: string; kind: string }> {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const optionId = typeof entry.optionId === 'string' ? entry.optionId : null
+    if (!optionId) return []
+    return [
+      {
+        optionId,
+        name: typeof entry.name === 'string' ? entry.name : optionId,
+        kind: typeof entry.kind === 'string' ? entry.kind : 'allow_once',
+      },
+    ]
+  })
+}
+
+/** OMP rewrites a session file when it is resumed past a size it can no longer append to:
+ *  measured in place at 3 MB, duplicated at 14.5 MB (both `session/load` and `session/resume`).
+ *  Above this, resuming asks first and says what it may cost. */
+const RESUME_AUTO_MAX = 6 * 1024 * 1024
+
+const QUICK_ACTIONS = [
+  { icon: 'branch', label: 'Review uncommitted diff', prompt: 'Review the uncommitted changes in this project and list the risks.' },
+  { icon: 'alert', label: 'Fix last failure', prompt: 'Find the most recent failing build or test and fix it.' },
+  { icon: 'file', label: 'Summarize session', prompt: 'Summarize what happened in the most recent session.' },
+  { icon: 'pencil', label: 'Write a plan', prompt: 'Write an implementation plan for the next change in this project.' },
+]
+
+function Menu(props: {
+  icon: string
+  label: string
+  hint?: string
+  options: Array<{ value: string; name: string; note?: string }>
+  value: string
+  onPick: (value: string) => void
+  disabled?: boolean
+  compact?: boolean
+  searchable?: boolean
+  onOpen?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [query, setQuery] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) closeMenu()
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      if (exitTimer.current) clearTimeout(exitTimer.current)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    setActive(props.options.findIndex((option) => option.value === props.value))
+    listRef.current?.focus()
+  }, [open])
+
+  const move = (delta: number) => {
+    setActive((index) => {
+      const count = props.options.length
+      if (count === 0) return -1
+      const next = index < 0 ? (delta > 0 ? 0 : count - 1) : index + delta
+      return Math.max(0, Math.min(count - 1, next))
+    })
+  }
+
+  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const closeMenu = () => {
+    if (!open || closing) return
+    setClosing(true)
+    exitTimer.current = setTimeout(() => {
+      setOpen(false)
+      setClosing(false)
+    }, 110)
+  }
+
+  const choose = (value: string) => {
+    props.onPick(value)
+    closeMenu()
+  }
+
+  const needle = query.trim().toLowerCase()
+  const options = needle
+    ? props.options.filter(
+        (option) =>
+          option.name.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle),
+      )
+    : props.options
+  const current = props.options.find((option) => option.value === props.value)
+
+  return (
+    <div class="menu-wrap" ref={ref}>
+      <button
+        class={`approval${open ? ' open' : ''}${props.compact ? ' compact' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={props.label}
+        disabled={props.disabled}
+        onClick={() => {
+          if (!open) props.onOpen?.()
+          setOpen((value) => !value)
+        }}
+      >
+        {!props.compact && <Icon name={props.icon} size={14} />}
+        <span>{current?.name ?? props.label}</span>
+        <svg class={`chev${open ? ' up' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#i-chevdown" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          class={`menu${closing ? ' closing' : ''}`}
+          role="listbox"
+          aria-label={props.label}
+          tabindex={0}
+          ref={listRef}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1) }
+            else if (event.key === 'Home') { event.preventDefault(); setActive(0) }
+            else if (event.key === 'End') { event.preventDefault(); setActive(props.options.length - 1) }
+            else if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              const option = options[active]
+              if (option) choose(option.value)
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              closeMenu()
+            }
+          }}
+        >
+          {props.searchable && (
+            <input
+              class="menu-search"
+              value={query}
+              placeholder="Search models"
+              aria-label="Search"
+              onInput={(event) => {
+                setQuery((event.currentTarget as HTMLInputElement).value)
+                setActive(0)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
+                else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1) }
+                else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const option = options[active >= 0 ? active : 0]
+                  if (option) choose(option.value)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  closeMenu()
+                }
+              }}
+            />
+          )}
+          {options.length === 0 && <div class="menu-hint">reading the model list…</div>}
+          {options.map((option, index) => (
+            <button
+              key={option.value}
+              role="option"
+              aria-selected={option.value === props.value}
+              class={`${option.value === props.value ? 'on' : ''}${index === active ? ' active' : ''}`}
+              onClick={() => choose(option.value)}
+            >
+              <span>{option.name}</span>
+              {option.note && <span class="note">{option.note}</span>}
+            </button>
+          ))}
+          {props.hint && <div class="menu-hint">{props.hint}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EffortMenu(props: {
+  icon: string
+  label: string
+  value: string
+  options: Array<{ value: string; name: string }>
+  disabled?: boolean
+  onOpen?: () => void
+  onPick: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const index = Math.max(0, props.options.findIndex((option) => option.value === props.value))
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div class="menu-wrap" ref={ref}>
+      <button
+        class={`approval compact${open ? ' open' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={props.disabled}
+        title={`${props.label}: ${props.options[index]?.name ?? props.value}`}
+        onClick={() => {
+          if (!open) props.onOpen?.()
+          setOpen((value) => !value)
+        }}
+      >
+        <span>{props.options[index]?.name ?? props.value}</span>
+        <svg class={`chev${open ? ' up' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#i-chevdown" />
+        </svg>
+      </button>
+      {open && (
+        <div class="menu effort">
+          <div class="effort-head">
+            <span>{props.label}</span>
+            <span class="effort-value">{props.options[index]?.name ?? props.value}</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={props.options.length - 1}
+            step={1}
+            value={index}
+            aria-label={props.label}
+            onInput={(event) => {
+              const next = props.options[Number((event.currentTarget as HTMLInputElement).value)]
+              if (next) props.onPick(next.value)
+            }}
+          />
+          <div class="effort-ticks">
+            {props.options.map((option, tick) => (
+              <span class={tick === index ? 'on' : ''}>{option.name}</span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One verb per tool, so a row reads like a sentence instead of a protocol dump. */
+const TOOL_VERB: Record<string, string> = {
+  read: 'Read',
+  grep: 'Searched',
+  glob: 'Listed',
+  bash: 'Ran',
+  edit: 'Edited',
+  write: 'Wrote',
+  task: 'Delegated',
+  eval: 'Evaluated',
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  pending: 'queued',
+  in_progress: 'running',
+  completed: 'done',
+  failed: 'failed',
+}
+
+function currentTarget(): { session: string | null; project: string | null } {
+  const hash = typeof location !== 'undefined' ? location.hash : ''
+  const params = new URLSearchParams(hash.split('?')[1] ?? '')
+  return { session: params.get('session'), project: params.get('project') }
+}
+
+export function Workspace() {
+  const [status, setStatus] = useState<Status>('idle')
+  const [approval, setApproval] = useState<'always-ask' | 'yolo'>(
+    () => (readSetting('approval') === 'yolo' ? 'yolo' : 'always-ask'),
+  )
+  const [cwd, setCwd] = useState('')
+  const [blocks, setBlocks] = useState<Block[]>([])
+  const memoryKey = memoryKeyFor(currentTarget())
+  const [draft, setDraft] = useState(() => readMemory(memoryKey).draft)
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [model, setModel] = useState<string>(() => readSetting('model') ?? '')
+  const [configOptions, setConfigOptions] = useState<ConfigOption[]>(() => {
+    try {
+      const cached = readSetting('config')
+      return cached ? (JSON.parse(cached) as ConfigOption[]) : []
+    } catch {
+      return []
+    }
+  })
+  const [mode, setMode] = useState<string>(() => readSetting('mode') ?? '')
+  const [thinking, setThinking] = useState<string>(() => readSetting('thinking') ?? '')
+  const [recruiting, setRecruiting] = useState(false)
+  const toolKey = (block: Extract<Block, { kind: 'tool' }>) => `${block.name}|${block.title}`
+
+  const [openTools, setOpenTools] = useState<Record<string, boolean>>(() => {
+    const remembered = readOpenToolKeys(memoryKey)
+    return Object.fromEntries(remembered.map((key) => [key, true]))
+  })
+  const [confirmResume, setConfirmResume] = useState<{ id: string; cwd: string; label: string; size: number; path: string } | null>(null)
+  const [previewRow, setPreviewRow] = useState<
+    { id: string; cwd: string; label: string; size: number; path: string } | null
+  >(null)
+  const [windowSize, setWindowSize] = useState(PAGE_BLOCKS)
+  const [plan, setPlan] = useState<PlanEntry[]>([])
+  const [planOpen, setPlanOpen] = useState(true)
+  const [sideOpen, setSideOpen] = useState(() => readSetting('inspector') !== 'closed')
+  const [attachedPath, setAttachedPath] = useState<string | null>(attachedSession)
+  const [dismissedPermission, setDismissedPermission] = useState<string | null>(null)
+  const [clock, setClock] = useState(() => Date.now())
+  const [copied, setCopied] = useState<string | null>(null)
+  const sendRef = useRef<HTMLButtonElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const eventsRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+  const index = useSessionStore()
+
+
+  /** `#/?session=<path>` or `#/?project=<key>` — both mean "continue this conversation". */
+  const targetRef = useMemo(() => {
+    const hash = typeof location !== 'undefined' ? location.hash : ''
+    const params = new URLSearchParams(hash.split('?')[1] ?? '')
+    return {
+      session: params.get('session'),
+      project: params.get('project'),
+      cwd: params.get('cwd'),
+    }
+  }, [])
+
+  const targetRow = useMemo(() => {
+    if (index.rows.length === 0) return undefined
+    if (targetRef.session) return index.rows.find((row) => row.path === targetRef.session)
+    if (targetRef.project) return index.rows.find((row) => (row.cwd ?? row.dir) === targetRef.project)
+    return undefined
+  }, [index.rows, targetRef])
+
+  // default project: the newest session's cwd, so "continue where I left off" is one keystroke
+  useEffect(() => {
+    if (targetRef.cwd) {
+      setCwd(targetRef.cwd)
+      return
+    }
+    const last = index.rows.find((row) => row.cwd)
+    if (last?.cwd) {
+      setCwd(last.cwd)
+      return
+    }
+    // nothing indexed yet: fall back to the OMP data root, which exists on every machine
+    void invoke<{ configRoot?: string }>('omp_paths')
+      .then((paths) => {
+        if (paths.configRoot) setCwd(paths.configRoot)
+      })
+      .catch(() => {})
+  }, [index.rows, targetRef.cwd])
+
+  const append = useCallback(
+    (block: Block) => setBlocks((list) => bound([...list, block])),
+    [],
+  )
+
+  /** Appends a delta to the last block of the given kind, or starts one. */
+  const appendTo = useCallback((kind: 'user' | 'assistant' | 'thought', text: string) => {
+    if (!text) return
+    setBlocks((list) => {
+      const last = list[list.length - 1]
+      if (last && last.kind === kind) {
+        const next = [...list]
+        next[next.length - 1] = { ...last, text: clampText(last.text + text) } as Block
+        return next
+      }
+      return bound([...list, { kind, id: nextId(), text: clampText(text) } as Block])
+    })
+  }, [])
+
+  const upsertTool = useCallback((callId: string, patch: Partial<Extract<Block, { kind: 'tool' }>>) => {
+    setBlocks((list) => {
+      const at = list.findIndex((block) => block.kind === 'tool' && block.id === callId)
+      if (at === -1) {
+        return bound([
+          ...list,
+          {
+            kind: 'tool',
+            id: callId,
+            name: patch.name ?? 'tool',
+            title: patch.title ?? callId,
+            status: patch.status ?? 'pending',
+            input: patch.input,
+            output: patch.output,
+            locations: patch.locations,
+            startedAt: Date.now(),
+            endedAt: patch.status === 'completed' || patch.status === 'failed' ? Date.now() : undefined,
+          },
+        ])
+      }
+      const previous = list[at] as Extract<Block, { kind: 'tool' }>
+      const finished = patch.status === 'completed' || patch.status === 'failed'
+      const next = [...list]
+      next[at] = {
+        ...previous,
+        ...patch,
+        startedAt: previous.startedAt ?? Date.now(),
+        endedAt: previous.endedAt ?? (finished ? Date.now() : undefined),
+      }
+      return next
+    })
+  }, [])
+
+  const promptIdRef = useRef<number | null>(null)
+  const confirmedLarge = useRef<Set<string>>(new Set())
+  const newSessionRef = useRef<string | null>(null)
+  const busyRef = useRef(false)
+  /** While true, ACP updates are the replay of history we already painted from disk. */
+  const replayingRef = useRef(false)
+  const resumedRef = useRef(false)
+
+  useEffect(() => {
+    if (!isTauri) return
+    const disposers: Array<() => void> = []
+
+    listen<unknown>('acp://update', (event) => {
+      if (replayingRef.current) return
+      const payload = isRecord(event.payload) ? event.payload : {}
+      const params = isRecord(payload.params) ? payload.params : {}
+      const update = isRecord(params.update) ? params.update : {}
+      const type = String(update.sessionUpdate ?? '')
+      if (type === 'user_message_chunk') {
+        appendTo('user', textOf(update.content))
+      } else if (type === 'agent_message_chunk') {
+        appendTo('assistant', textOf(update.content))
+      } else if (type === 'agent_thought_chunk') {
+        appendTo('thought', textOf(update.content))
+      } else if (type === 'tool_call') {
+        upsertTool(String(update.toolCallId), {
+          name: String(update.name ?? 'tool'),
+          title: String(update.title ?? ''),
+          status: (update.status as 'pending') ?? 'pending',
+          input: update.rawInput ? JSON.stringify(update.rawInput, null, 2) : undefined,
+          locations: Array.isArray(update.locations)
+            ? (update.locations as Array<{ path?: string }>).map((l) => l.path ?? '').filter(Boolean)
+            : undefined,
+        })
+      } else if (type === 'tool_call_update') {
+        const text = textOf(update.rawOutput)
+        upsertTool(String(update.toolCallId), {
+          status: (update.status as 'completed') ?? 'in_progress',
+          output: text || undefined,
+        })
+      } else if (type === 'plan') {
+        const entries = Array.isArray(update.entries) ? update.entries : []
+        setPlan(
+          entries.flatMap((entry) => {
+            if (!isRecord(entry) || typeof entry.content !== 'string') return []
+            return [{
+              content: entry.content,
+              status: typeof entry.status === 'string' ? entry.status : 'pending',
+              priority: typeof entry.priority === 'string' ? entry.priority : undefined,
+            }]
+          }),
+        )
+      } else if (type === 'usage_update') {
+        const cost = isRecord(update.cost) ? update.cost : {}
+        setUsage({
+          used: Number(update.used ?? 0),
+          size: Number(update.size ?? 0),
+          cost: Number(cost.amount ?? 0),
+          currency: typeof cost.currency === 'string' ? cost.currency : 'USD',
+        })
+      }
+    }).then((fn) => disposers.push(fn))
+
+    listen<{ id: number; result?: { stopReason?: string; usage?: Record<string, number> }; error?: unknown }>(
+      'acp://result',
+      (event) => {
+        const { id, result, error } = event.payload
+        if (promptIdRef.current !== null && id === promptIdRef.current) {
+          const stop = result?.stopReason ?? 'end_turn'
+          const tokens = result?.usage
+          const label =
+            stop === 'cancelled'
+              ? 'Stopped'
+              : stop === 'end_turn'
+                ? 'Done'
+                : stop === 'max_tokens'
+                  ? 'Context limit reached'
+                  : stop
+          append({
+            kind: 'footer',
+            id: nextId(),
+            text: tokens ? `${label} · ${tokens.inputTokens ?? 0} in / ${tokens.outputTokens ?? 0} out` : label,
+          })
+          setStatus('ready')
+          promptIdRef.current = null
+        } else if (error) {
+          append({ kind: 'error', id: nextId(), text: JSON.stringify(error) })
+        }
+      },
+    ).then((fn) => disposers.push(fn))
+
+    listen<{ id?: unknown; params?: Record<string, unknown> }>('acp://permission', (event) => {
+      const params = event.payload.params ?? {}
+      const toolCall = isRecord(params.toolCall) ? params.toolCall : {}
+      const raw = isRecord(toolCall.rawInput) ? toolCall.rawInput : undefined
+      append({
+        kind: 'permission',
+        id: nextId(),
+        requestId: event.payload.id ?? params.requestId,
+        title: String(toolCall.title ?? 'Approval needed'),
+        command: raw?.command ? String(raw.command) : undefined,
+        options: optionList(params.options),
+      })
+      setStatus('running')
+    }).then((fn) => disposers.push(fn))
+
+    listen<{ state: string }>('acp://status', (event) => {
+      if (event.payload.state === 'exited') {
+        setStatus('exited')
+        append({ kind: 'error', id: nextId(), text: 'engine exited — start a new turn to respawn it' })
+      }
+    }).then((fn) => disposers.push(fn))
+
+    return () => disposers.forEach((fn) => fn())
+  }, [append, appendTo, upsertTool])
+
+  /** Hands the session to the engine. The agent replays it, so the timeline refills itself. */
+  const attach = useCallback(
+    async (row: { sessionId: string; cwd: string | null; path: string }, fromDisk = false) => {
+      const projectCwd = row.cwd ?? cwd
+      beginBusy('engine')
+      try {
+        setStatus('starting')
+        await invoke('acp_start', { approval })
+        if (!fromDisk) setBlocks([])
+        replayingRef.current = fromDisk
+        const loaded = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
+          'acp_load',
+          { sessionId: row.sessionId, cwd: projectCwd },
+        )
+        setConfigOptions(loaded.configOptions ?? [])
+        writeSetting('config', JSON.stringify(loaded.configOptions ?? []))
+        await applyStored(loaded.configOptions ?? [])
+        const modelOption = loaded.configOptions?.find((option) => option.id === 'model')
+        if (modelOption?.currentValue) setModel(modelOption.currentValue)
+        const modeOption = loaded.configOptions?.find((option) => option.id === 'mode')
+        if (modeOption?.currentValue) setMode(modeOption.currentValue)
+        attachedSession = row.path
+        setAttachedPath(row.path)
+        setStatus('ready')
+        setConfirmResume(null)
+
+        // OMP may roll a large session into a new file: follow whatever it actually opened
+        await adoptEngineSession(row.sessionId)
+
+        if (pendingPrompt) {
+          const text = pendingPrompt
+          pendingPrompt = null
+          setDraft('')
+          append({ kind: 'user', id: nextId(), text })
+          setStatus('running')
+          const id = await invoke<number>('acp_prompt', { text })
+          promptIdRef.current = id
+          setTimeout(() => void adoptEngineSession(row.sessionId), 1200)
+        }
+      } catch (e) {
+        append({ kind: 'error', id: nextId(), text: String(e) })
+        setStatus('idle')
+      } finally {
+        endBusy('engine')
+      }
+    },
+    [append, approval, cwd],
+  )
+
+  /** OMP may move the conversation to a new file; follow it so the window never shows a dead one. */
+  const adoptEngineSession = useCallback(async (requestedId: string) => {
+    try {
+      const actual = await invoke<string | null>('acp_session_id')
+      if (!actual || actual === requestedId) return
+      invalidate()
+      await ensureIndex(true)
+      const row = getSnapshotRows().find((candidate) => candidate.sessionId === actual)
+      if (!row) return
+      attachedSession = row.path
+      setAttachedPath(row.path)
+      if (location.hash !== `#/?session=${encodeURIComponent(row.path)}`) {
+        location.hash = `#/?session=${encodeURIComponent(row.path)}`
+      }
+    } catch {
+      /* the engine may already be gone */
+    }
+  }, [])
+
+  /** Continue: the engine takes the session. Large ones ask first, because that is where OMP copies. */
+  const continueSession = useCallback(async () => {
+    if (!targetRow) return
+    await attach(targetRow, blocks.length > 0)
+  }, [attach, blocks.length, targetRow])
+
+  // Resuming: the agent replays the session as updates, so the timeline fills itself.
+  useEffect(() => {
+    if (resumedRef.current || !targetRow || !isTauri) return
+    resumedRef.current = true
+    const projectCwd = targetRow.cwd ?? cwd
+    setCwd(projectCwd)
+    if (targetRow.size > RESUME_AUTO_MAX) {
+      setConfirmResume({
+        id: targetRow.sessionId,
+        cwd: projectCwd,
+        label: sessionLabel(targetRow),
+        size: targetRow.size,
+        path: targetRow.path,
+      })
+      return
+    }
+    rememberLast(
+      `#/?session=${encodeURIComponent(targetRow.path)}`,
+      sessionLabel(targetRow),
+    )
+
+    // paint from disk first (~20 ms), then attach the engine in the background: sending is
+    // instant and the model list is known before the first message
+    // read-only by default: no engine, no writes, no copies
+    const cached = readSessionEvents(targetRow.path)
+    if (cached && cached.length > 0) {
+      tailRef.current = cached
+      setBlocks(cached.map((event, index) => eventToBlock(event, `c${index}`)))
+      setStatus('ready')
+    }
+    void previewTranscript(targetRow)
+  }, [targetRow])
+
+  /** One SessionEvent → one Block, without merging: used when replacing a whole timeline. */
+  const eventToBlock = useCallback((event: { kind: string; text: string }, id: string): Block => {
+    if (event.kind === 'user') return { kind: 'user', id, text: clampText(event.text) }
+    if (event.kind === 'thought') return { kind: 'thought', id, text: clampText(event.text) }
+    if (event.kind === 'tool') {
+      return {
+        kind: 'tool',
+        id,
+        name: 'tool',
+        title: event.text.split('\n')[0].slice(0, 72),
+        status: 'completed',
+        output: event.text,
+      }
+    }
+    return { kind: 'assistant', id, text: clampText(event.text) }
+  }, [])
+
+  /** One SessionEvent → one Block, merged with the previous block when the kind matches. */
+  const mergeEvent = useCallback((list: Block[], event: { kind: string; text: string }): Block[] => {
+    if (!event.text) return list
+    const kind =
+      event.kind === 'tool' ? 'tool'
+      : event.kind === 'thought' ? 'thought'
+      : event.kind === 'user' ? 'user'
+      : 'assistant'
+
+    if (kind === 'tool') {
+      return bound([
+        ...list,
+        {
+          kind: 'tool',
+          id: nextId(),
+          name: 'tool',
+          title: event.text.split('\n')[0].slice(0, 72),
+          status: 'completed',
+          output: event.text,
+        } as Block,
+      ])
+    }
+
+    const last = list[list.length - 1]
+    if (last && last.kind === kind) {
+      const next = [...list]
+      const tail = next[next.length - 1] as Extract<Block, { text: string }>
+      next[next.length - 1] = { ...tail, text: clampText(tail.text + event.text) } as Block
+      return next
+    }
+    return bound([...list, { kind, id: nextId(), text: clampText(event.text) } as Block])
+  }, [])
+
+  const previewTranscript = useCallback(async (row: { path: string; sessionId: string; cwd: string | null; title: string | null }) => {
+    beginBusy('session')
+    try {
+      const events = await invoke<Array<{ kind: string; text: string }>>('session_tail', { path: row.path, limit: 300 })
+      setBlocks(
+        events.map((event, index) => {
+          const id = `p${index}`
+          if (event.kind === 'user') return { kind: 'user', id, text: event.text } as Block
+          if (event.kind === 'thought') return { kind: 'thought', id, text: event.text } as Block
+          if (event.kind === 'tool') {
+            return {
+              kind: 'tool',
+              id,
+              name: 'tool',
+              title: event.text.split('\n')[0].slice(0, 72),
+              status: 'completed',
+              output: event.text,
+            } as Block
+          }
+          return { kind: 'assistant', id, text: event.text } as Block
+        }),
+      )
+      tailRef.current = events.slice(-60)
+      writeSessionEvents(row.path, events)
+      if (status === 'idle' || status === 'starting') setStatus('ready')
+      setPreviewRow({
+        id: row.sessionId,
+        cwd: row.cwd ?? cwd,
+        label: row.title?.trim() || 'session',
+        size: (row as { size?: number }).size ?? 0,
+        path: row.path,
+      })
+      setConfirmResume(null)
+      return events.length
+    } catch (e) {
+      // still show the row: the transcript may be unreadable, but Continue must stay reachable
+      setPreviewRow({
+        id: row.sessionId,
+        cwd: row.cwd ?? cwd,
+        label: row.title?.trim() || 'session',
+        size: (row as { size?: number }).size ?? 0,
+        path: row.path,
+      })
+      append({ kind: 'error', id: nextId(), text: String(e) })
+      return 0
+    } finally {
+      endBusy('session')
+    }
+  }, [append])
+
+  /**
+   * Live tail of the open session, polled. The CLI writes the same file, so this is what makes
+   * the two windows show one conversation. A poll is stateless: it cannot miss an event, and a
+   * rewritten file is detected by the overlap dropping to zero.
+   */
+  const tailRef = useRef<Array<{ kind: string; text: string }>>([])
+
+
+  useEffect(() => {
+    if (!isTauri || !targetRow) return
+    let live = true
+    const path = targetRow.path
+
+    const tick = async () => {
+      if (busyRef.current) return
+      try {
+        const events = await invoke<Array<{ kind: string; text: string }>>('session_tail', {
+          path,
+          limit: 60,
+        })
+        if (!live || busyRef.current) return
+        const previous = tailRef.current
+        if (events.length === 0) return
+
+        // how much of the new tail is already on screen?
+        let overlap = 0
+        const max = Math.min(previous.length, events.length)
+        for (let k = max; k > 0; k -= 1) {
+          const head = events.slice(0, k)
+          const tail = previous.slice(previous.length - k)
+          if (head.every((event, i) => event.kind === tail[i].kind && event.text === tail[i].text)) {
+            overlap = k
+            break
+          }
+        }
+
+        if (previous.length > 0 && overlap === 0) {
+          // the file was rewritten (or replaced): rebuild rather than duplicate
+          setBlocks([])
+        }
+        const fresh = events.slice(overlap)
+        if (fresh.length > 0) {
+          setBlocks((list) => fresh.reduce(mergeEvent, list))
+        }
+        tailRef.current = events
+      } catch {
+        /* the file may be mid-write; the next tick retries */
+      }
+    }
+
+    void tick()
+    // fast enough to feel live, cheap because the Rust side caches the parsed tail
+    const timer = window.setInterval(() => void tick(), 700)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+    }
+  }, [targetRow?.path, mergeEvent])
+
+  const sendText = useCallback(async (raw: string) => {
+    const text = raw.trim()
+    if (!text || !isTauri) return
+    try {
+      if (targetRow && attachedSession !== targetRow.path) {
+        await attach(targetRow, blocks.length > 0)
+      } else if (newSessionRef.current !== null && status !== 'running') {
+        // reuse the session created when the catalogue was opened
+        setStatus('starting')
+      } else if (status === 'idle' || status === 'exited') {
+        setStatus('starting')
+        await invoke('acp_start', { approval })
+        const session = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
+          'acp_new',
+          { cwd },
+        )
+        newSessionRef.current = 'open'
+        setConfigOptions(session.configOptions ?? [])
+        writeSetting('config', JSON.stringify(session.configOptions ?? []))
+        await applyStored(session.configOptions ?? [])
+        const modelOption = session.configOptions?.find((option) => option.id === 'model')
+        if (modelOption?.currentValue) setModel(modelOption.currentValue)
+        const modeOption = session.configOptions?.find((option) => option.id === 'mode')
+        if (modeOption?.currentValue) setMode(modeOption.currentValue)
+      }
+      replayingRef.current = false
+      append({ kind: 'user', id: nextId(), text })
+      setPreviewRow(null)
+      setStatus('running')
+      const id = await invoke<number>('acp_prompt', { text })
+      promptIdRef.current = id
+      if (targetRow) setTimeout(() => void adoptEngineSession(targetRow.sessionId), 1200)
+    } catch (e) {
+      append({ kind: 'error', id: nextId(), text: String(e) })
+      setStatus('idle')
+    }
+  }, [append, approval, attach, cwd, status, targetRow])
+
+  const send = useCallback(async () => {
+    setDraft('')
+    await sendText(draft)
+  }, [draft, sendText])
+
+  const stop = useCallback(async () => {
+    try {
+      await invoke('acp_cancel')
+    } catch {
+      /* the turn may already be over */
+    }
+  }, [])
+
+  const answer = useCallback(
+    async (block: Extract<Block, { kind: 'permission' }>, optionId: string) => {
+      try {
+        await invoke('acp_permission_reply', { requestId: block.requestId, optionId })
+        setBlocks((list) =>
+          list.map((b) => (b.kind === 'permission' && b.id === block.id ? { ...b, answered: optionId } : b)),
+        )
+      } catch (e) {
+        append({ kind: 'error', id: nextId(), text: String(e) })
+      }
+    },
+    [append],
+  )
+
+  // draft survives navigation
+  useEffect(() => {
+    writeDraft(memoryKey, draft)
+  }, [draft, memoryKey])
+
+  useEffect(() => {
+    busyRef.current = status === 'running' || status === 'starting'
+  }, [status])
+
+  // scroll position survives navigation; a fresh session starts pinned to the newest event
+  useEffect(() => {
+    const el = eventsRef.current
+    if (!el) return
+    const saved = readMemory(memoryKey).scrollTop
+    stickRef.current = saved === 0
+    if (saved > 0) requestAnimationFrame(() => { el.scrollTop = saved })
+    const onScroll = () => {
+      stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+      writeScroll(memoryKey, el.scrollTop)
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [memoryKey])
+
+  // follow the stream: the container scrolls, not the page, and only when already at the end
+  useEffect(() => {
+    const element = eventsRef.current
+    if (!element || !stickRef.current) return
+    requestAnimationFrame(() => {
+      element.scrollTop = element.scrollHeight
+    })
+  }, [blocks.length, status])
+
+  // opening a session focuses the composer, so continuing is one keystroke
+  useEffect(() => {
+    if (status !== 'ready' || !resumedRef.current) return
+    document.querySelector<HTMLTextAreaElement>('.dock .cmp-input')?.focus()
+  }, [status])
+
+  /** Choices made before a session existed are applied as soon as the agent reports its options. */
+  const applyStored = useCallback(async (options: ConfigOption[]) => {
+    for (const id of ['model', 'mode', 'thinking'] as const) {
+      const wanted = readSetting(id)
+      if (!wanted) continue
+      const option = options.find((entry) => entry.id === id)
+      if (!option || option.currentValue === wanted) continue
+      try {
+        await invoke('acp_set_config', { configId: id, value: wanted })
+      } catch {
+        /* the engine may not accept this yet; the next attach retries */
+      }
+    }
+  }, [])
+
+  /** The agent only reports its catalogue with a session. Open one when the user asks for the
+   *  model list on the start page, and let the first message use that same session. */
+  const ensureCatalog = useCallback(async () => {
+    if (!isTauri || configOptions.length > 0 || newSessionRef.current) return
+    setRecruiting(true)
+    try {
+      await invoke('acp_start', { approval })
+      const session = await invoke<{ configOptions?: ConfigOption[] }>('acp_new', { cwd })
+      const options = session.configOptions ?? []
+      setConfigOptions(options)
+      writeSetting('config', JSON.stringify(options))
+      await applyStored(options)
+    } catch (e) {
+      append({ kind: 'error', id: nextId(), text: String(e) })
+    } finally {
+      setRecruiting(false)
+    }
+  }, [approval, append, applyStored, configOptions.length, cwd])
+
+  const optionsOf = useCallback(
+    (id: string) =>
+      (configOptions.find((entry) => entry.id === id)?.options ?? []).map((choice) => ({
+        value: choice.value,
+        name: choice.name ?? choice.value,
+      })),
+    [configOptions],
+  )
+
+  const modeOptions = useMemo(() => optionsOf('mode'), [optionsOf])
+  const thinkingOptions = useMemo(() => optionsOf('thinking'), [optionsOf])
+  const thinkingValue =
+    thinking || configOptions.find((entry) => entry.id === 'thinking')?.currentValue || ''
+
+  /** Any config option follows the same path: remember locally, tell the agent. */
+  const pickConfig = useCallback(
+    async (id: string, value: string) => {
+      if (id === 'model') setModel(value)
+      if (id === 'mode') setMode(value)
+      if (id === 'thinking') setThinking(value)
+      writeSetting(id, value)
+      if (!isTauri || attachedSession === null) return
+      try {
+        await invoke('acp_set_config', { configId: id, value })
+      } catch (e) {
+        append({ kind: 'error', id: nextId(), text: String(e) })
+      }
+    },
+    [append],
+  )
+
+  const modelOptions = useMemo(() => {
+    const option = configOptions.find((entry) => entry.id === 'model')
+    return (option?.options ?? []).map((choice) => ({
+      value: choice.value,
+      name: choice.name ?? choice.value,
+      note: choice.value.includes('/') ? choice.value.split('/')[0] : undefined,
+    }))
+  }, [configOptions])
+
+  /** Changing the model talks to the agent; before the engine is attached we set it after. */
+  const pickModel = useCallback(
+    async (value: string) => {
+      setModel(value)
+      if (!isTauri || attachedSession === null) return
+      try {
+        await invoke('acp_set_config', { configId: 'model', value })
+      } catch (e) {
+        append({ kind: 'error', id: nextId(), text: String(e) })
+      }
+    },
+    [append],
+  )
+
+  /** One line of execution facts for the strip: how many calls, how many failed, how long. */
+  const lastUserText = useMemo(() => {
+    for (let i = blocks.length - 1; i >= 0; i -= 1) {
+      const block = blocks[i]
+      if (block.kind === 'user') return block.text
+    }
+    return null
+  }, [blocks])
+
+  /** Retry only earns its place after a turn that did not finish cleanly. */
+  const lastTurnFailed = useMemo(() => {
+    for (let i = blocks.length - 1; i >= 0; i -= 1) {
+      const block = blocks[i]
+      if (block.kind === 'error') return true
+      if (block.kind === 'footer') return !block.text.startsWith('Done')
+      if (block.kind === 'permission') continue
+      if (block.kind === 'user' || block.kind === 'assistant' || block.kind === 'tool') return false
+    }
+    return false
+  }, [blocks])
+
+  const toolStats = useMemo(() => {
+    const tools = blocks.filter((block): block is Extract<Block, { kind: 'tool' }> => block.kind === 'tool')
+    if (tools.length === 0) return null
+    const failed = tools.filter((tool) => tool.status === 'failed').length
+    const running = tools.filter((tool) => tool.startedAt !== undefined && tool.endedAt === undefined).length
+    const elapsed = tools.reduce(
+      (sum, tool) =>
+        sum + (tool.startedAt !== undefined ? Math.max(0, (tool.endedAt ?? clock) - tool.startedAt) : 0),
+      0,
+    )
+    return { count: tools.length, failed, running, elapsed }
+  }, [blocks, clock])
+
+  const settled = blocks.every((block) => block.kind !== 'tool' || block.endedAt || block.startedAt === undefined)
+  useEffect(() => {
+    if (settled) return
+    const id = window.setInterval(() => setClock(Date.now()), 500)
+    return () => window.clearInterval(id)
+  }, [settled])
+
+  const hidden = Math.max(0, blocks.length - windowSize)
+  const shown = hidden > 0 ? blocks.slice(hidden) : blocks
+
+  const loadEarlier = () => {
+    const element = eventsRef.current
+    const before = element?.scrollHeight ?? 0
+    setWindowSize((size) => size + PAGE_BLOCKS)
+    requestAnimationFrame(() => {
+      if (!element) return
+      element.scrollTop += element.scrollHeight - before
+    })
+  }
+
+  const busy = status === 'running' || status === 'starting'
+  const attached = attachedPath !== null && attachedPath === targetRow?.path
+  const pendingPermission = blocks.find(
+    (block): block is Extract<Block, { kind: 'permission' }> =>
+      block.kind === 'permission' && !block.answered,
+  )
+  const awaitingApproval = blocks.some((block) => block.kind === 'permission' && !block.answered)
+  const runState: RunState =
+    status === 'exited'
+      ? 'error'
+      : awaitingApproval
+        ? 'approval'
+        : busy
+          ? 'running'
+          : blocks.length > 0
+            ? 'done'
+            : 'idle'
+  const contextPct = usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null
+  const segments = cwd.split(/[\\/]/).filter(Boolean)
+  const project = segments.length > 1 ? segments[segments.length - 1] : cwd || 'no folder'
+  const started = blocks.length > 0
+  const firstAsk = blocks.find((block) => block.kind === 'user')
+  const asked = firstAsk && firstAsk.kind === 'user' ? firstAsk.text.replace(/\s+/g, ' ').trim() : ''
+  const fallbackTitle = targetRow ? sessionLabel(targetRow) : 'Session'
+  const sessionTitle = asked ? (asked.length > 46 ? `${asked.slice(0, 46)}…` : asked) : fallbackTitle
+
+  const composer = (dock: boolean) => (
+    <div class="composer">
+      {!dock && (
+        <div class="cmp-head">
+          <span class="chip" title={cwd}>
+            <Icon name="folder" size={12} />
+            <span>{project}</span>
+          </span>
+          <span class="spacer" />
+        </div>
+      )}
+      <div class="cmp-body">
+        <textarea
+          class="cmp-input"
+          rows={dock ? 1 : 3}
+          style={dock ? 'min-height:44px;padding-top:11px' : undefined}
+          placeholder={
+            busy
+              ? 'working — press stop to interrupt'
+              : dock
+                ? 'Reply, or steer the run…'
+                : 'Describe the task. Use @ to reference files, / for commands.'
+          }
+          value={draft}
+          aria-label="Message the agent"
+          onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              void send()
+            }
+            if (e.key === 'Escape' && busy) void stop()
+          }}
+        />
+      </div>
+      <div class="cmp-foot">
+        <button class="tool-btn" aria-label="Attach" title="Attach">
+          <Icon name="clip" size={14} />
+        </button>
+        <Menu
+          icon="hand"
+          label="Approval mode"
+          hint="applies to the next engine start"
+          value={approval}
+          options={[
+            { value: 'always-ask', name: 'Always ask' },
+            { value: 'yolo', name: 'YOLO', note: 'no prompts' },
+          ]}
+          onPick={(value) => {
+            const next = value === 'yolo' ? 'yolo' : 'always-ask'
+            setApproval(next)
+            writeSetting('approval', next)
+          }}
+        />
+        <Menu
+          icon="spark"
+          label="Model"
+          value={model}
+          options={modelOptions}
+          disabled={busy || recruiting}
+          searchable
+          onOpen={() => void ensureCatalog()}
+          onPick={(value) => void pickModel(value)}
+        />
+        {modeOptions.length > 0 && (
+          <Menu
+            icon="branch"
+            label="Mode"
+            compact
+            value={mode}
+            options={modeOptions}
+            disabled={busy}
+            onPick={(value) => void pickConfig('mode', value)}
+          />
+        )}
+        {thinkingOptions.length > 0 && (
+          <EffortMenu
+            icon="zap"
+            label="Reasoning"
+            value={thinkingValue}
+            options={thinkingOptions}
+            disabled={busy}
+            onPick={(value) => void pickConfig('thinking', value)}
+          />
+        )}
+        <button class="tool-btn" aria-label="Commands" title="Commands">
+          <Icon name="terminal" size={14} />
+        </button>
+        {dock && (
+          <button
+            class={`tool-btn${sideOpen ? ' on' : ''}`}
+            aria-label="Inspector"
+            aria-pressed={sideOpen}
+            title="Inspector"
+            onClick={() => {
+              const next = !sideOpen
+              setSideOpen(next)
+              writeSetting('inspector', next ? 'open' : 'closed')
+            }}
+          >
+            <Icon name="grid" size={14} />
+          </button>
+        )}
+        <span class="spacer" />
+        {!dock && <span class="kbd">Enter</span>}
+        {busy ? (
+          <button class="send ready" aria-label="Stop" title="Stop" onClick={() => void stop()}>
+            <Icon name="stop" size={14} />
+          </button>
+        ) : (
+          <button
+            ref={sendRef}
+            class={`send${draft.trim() && isTauri ? ' ready' : ''}`}
+            aria-label="Send"
+            title="Send"
+            disabled={!draft.trim() || !isTauri}
+            onPointerDown={ripple}
+            onClick={() => {
+              launch(sendRef.current)
+              void send()
+            }}
+          >
+            <Icon name="arrup" size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
+  useEffect(() => {
+    setChrome({
+      title: started ? sessionTitle : 'Workspace',
+      project: started ? project : undefined,
+      subtitle: cwd,
+      state: runState,
+    })
+  }, [started, sessionTitle, project, cwd, runState])
+
+  return (
+    <>
+      {!started && targetRow && !confirmResume ? (
+        <div class="start">
+          <div class="think" style="margin-bottom:18px">
+            <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#i-load" />
+            </svg>
+            Resuming {sessionLabel(targetRow)}…
+          </div>
+          {composer(false)}
+        </div>
+      ) : !started ? (
+        <div class="start">
+          <h1 class="hero">
+            What are we
+            <br />
+            <em>working on?</em>
+          </h1>
+
+          {composer(false)}
+
+          <div class="quick">
+            {QUICK_ACTIONS.map((action) => (
+              <button
+                key={action.label}
+                class="qbtn magnet"
+                ref={(element) => {
+                  if (element) magnetize(element as HTMLElement)
+                }}
+                onPointerDown={ripple}
+                onClick={() => setDraft(action.prompt)}
+              >
+                <Icon name={action.icon} size={12} />
+                {action.label}
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const last = lastSession()
+            if (!last || last.href === location.hash) return null
+            return (
+              <a class="qbtn continue" href={last.href} title={last.href}>
+                <Icon name="arrright" size={12} />
+                Continue · {last.label}
+              </a>
+            )
+          })()}
+
+          {index.recent.length > 0 && (
+            <div class="recent">
+              <div class="recent-label">Recent</div>
+              {index.recent.map((row) => (
+                <button
+                  key={row.sessionId}
+                  class="recent-row"
+                  title={row.cwd ?? row.path}
+                  onClick={() => row.cwd && setCwd(row.cwd)}
+                >
+                  <span class="dot ok" />
+                  <span>{sessionLabel(row)}</span>
+                  <span class="when">
+                    {projectName(row)} · {relativeTime(row.modifiedMs)} ago
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div class="thread">
+          <div class="timeline-col">
+          <div class="events" ref={eventsRef}>
+            <div class="events-inner">
+              {hidden > 0 && (
+                <div class="ev">
+                  <div class="ev-gut">
+                    <Icon name="chevdown" size={14} />
+                  </div>
+                  <div class="ev-body">
+                    <button class="qbtn" onClick={loadEarlier}>
+                      Load {Math.min(hidden, PAGE_BLOCKS)} earlier events
+                      <span class="meta" style="color:var(--text-4)">{hidden} hidden</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              {blocks.length >= MAX_BLOCKS && (
+                <div class="ev">
+                  <div class="ev-gut">
+                    <Icon name="alert" size={14} />
+                  </div>
+                  <div class="ev-body">
+                    <div class="ev-footer">showing the newest {MAX_BLOCKS} events — earlier history is not rendered</div>
+                  </div>
+                </div>
+              )}
+              {shown.map((block, index) => {
+                if (block.kind === 'user') {
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="arrright" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class="ev-kicker">
+                          <span class="who">You</span>
+                        </div>
+                        <div class="said">{block.text}</div>
+                      </div>
+                    </div>
+                  )
+                }
+                if (block.kind === 'assistant') {
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="spark" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class="ev-kicker">
+                          <span class="who">Agent</span>
+                          <button
+                            class={`msg-act${copied === block.id ? ' copied' : ''}`}
+                            aria-label="Copy message"
+                            title="Copy message"
+                            onPointerDown={ripple}
+                            onClick={(event) => {
+                              ripple(event)
+                              void navigator.clipboard.writeText(block.text)
+                              setCopied(block.id)
+                              window.setTimeout(() => setCopied(null), 900)
+                            }}
+                          >
+                            <Icon name={copied === block.id ? 'check' : 'copy'} size={12} />
+                          </button>
+                        </div>
+                        <Markdown text={block.text} />
+                      </div>
+                    </div>
+                  )
+                }
+                if (block.kind === 'thought') {
+                  const live = index === shown.length - 1 && (status === 'running' || status === 'starting')
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        {live ? (
+                          <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                            <use href="#i-load" />
+                          </svg>
+                        ) : (
+                          <Icon name="spark" size={14} />
+                        )}
+                      </div>
+                      <div class="ev-body">
+                        <div class="ev-kicker">
+                          <span class="who">Thinking</span>
+                        </div>
+                        <div class="think">{block.text}</div>
+                      </div>
+                    </div>
+                  )
+                }
+                if (block.kind === 'tool') {
+                  const open =
+                    openTools[toolKey(block)] ?? (block.status === 'failed' || block.status === 'in_progress')
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="terminal" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class={`tool${open ? ' open' : ''}`}>
+                          <button
+                            class="tool-hd"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setOpenTools((map) => {
+                                const next = { ...map, [toolKey(block)]: !open }
+                                writeOpenToolKeys(
+                                  memoryKey,
+                                  Object.entries(next)
+                                    .filter(([, value]) => value)
+                                    .map(([key]) => key),
+                                )
+                                return next
+                              })
+                            }
+                          >
+                            <Icon name="chevright" size={12} />
+                            <span class="tool-name">{TOOL_VERB[block.name] ?? (block.name || 'Ran')}</span>
+                            <span class="tool-arg">
+                              {block.title
+                                .replace(new RegExp(`^${block.name}\\s*:\\s*`, 'i'), '')
+                                .trim() || block.locations?.join(' ') || ''}
+                            </span>
+                            <span class="st">
+                              <Icon
+                                name={block.status === 'failed' ? 'alert' : 'check'}
+                                size={12}
+                              />
+                              <span
+                                class={
+                                  block.status === 'failed'
+                                    ? 'bad'
+                                    : block.status === 'in_progress'
+                                      ? 'run'
+                                      : 'ok'
+                                }
+                              >
+                                {STATUS_TEXT[block.status] ?? block.status}
+                              </span>
+                              {block.startedAt !== undefined && (
+                                <span class="ms">
+                                  {(() => {
+                                    const ms = Math.max(0, (block.endedAt ?? clock) - block.startedAt)
+                                    return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+                                  })()}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                          <div class="tool-bd" hidden={!open}>
+                            {block.input && <pre class="code">{block.input}</pre>}
+                            {block.output && <pre class="code">{block.output}</pre>}
+                            {!block.input && !block.output && (
+                              <pre class="code mut">no payload recorded yet</pre>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                }
+                if (block.kind === 'permission') {
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="hand" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class="approve">
+                          <div class="approve-hd">
+                            <Icon name="hand" size={14} />
+                            {block.title}
+                          </div>
+                          {block.command && <div class="approve-cmd">{block.command}</div>}
+                          {block.answered ? (
+                            <div class="answered">answered · {block.answered}</div>
+                          ) : (
+                            <div class="approve-btns">
+                              {block.options.map((option, i) => (
+                                <button
+                                  key={option.optionId}
+                                  class={`b ${option.kind.startsWith('allow') ? (i === 0 ? 'primary' : 'ghost') : 'plain'}`}
+                                  onClick={() => void answer(block, option.optionId)}
+                                >
+                                  {option.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                }
+                if (block.kind === 'error') {
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="alert" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class="ev-error">{block.text}</div>
+                      </div>
+                    </div>
+                  )
+                }
+                return (
+                  <div key={block.id} class="ev">
+                    <div class="ev-gut">
+                      <Icon name="check" size={14} />
+                    </div>
+                    <div class="ev-body">
+                      <div class="ev-footer">{block.text}</div>
+                    </div>
+                  </div>
+                )
+              })}
+              <div ref={endRef} />
+            </div>
+          </div>
+
+          <div class="dock">
+            <div class="dock-inner">{composer(true)}</div>
+          </div>
+          </div>
+
+          <aside class={`side${sideOpen ? '' : ' closed'}`} aria-label="Inspector">
+            <div class="side-section">
+              <div class="side-h">Run</div>
+              <dl class="side-list">
+                <div><dt>status</dt><dd>{status === 'idle' ? 'idle' : status}</dd></div>
+                <div><dt>model</dt><dd class="mono">{model || '—'}</dd></div>
+                <div><dt>mode</dt><dd>{mode || 'default'}</dd></div>
+                <div><dt>reasoning</dt><dd>{thinkingValue || '—'}</dd></div>
+                {toolStats && (
+                  <div><dt>tools</dt><dd class="mono">{toolStats.count}{toolStats.running > 0 ? ' · running' : ''}</dd></div>
+                )}
+                {toolStats && toolStats.failed > 0 && (
+                  <div><dt>failed</dt><dd class="mono bad">{toolStats.failed}</dd></div>
+                )}
+                {toolStats && toolStats.elapsed > 0 && (
+                  <div><dt>time</dt><dd class="mono">{(toolStats.elapsed / 1000).toFixed(1)}s</dd></div>
+                )}
+                {contextPct !== null && <div><dt>context</dt><dd class="mono">{contextPct}%</dd></div>}
+                {targetRow && (
+                  <div>
+                    <dt>session</dt>
+                    <dd class="mono" title="OMP may copy a session this large when the engine takes it">
+                      {(targetRow.size / (1024 * 1024)).toFixed(1)} MB
+                      {targetRow.size > RESUME_AUTO_MAX ? ' · may copy' : ''}
+                    </dd>
+                  </div>
+                )}
+                {usage && <div><dt>cost</dt><dd class="mono">{usage.cost.toFixed(3)}</dd></div>}
+              </dl>
+              {lastUserText && !busy && lastTurnFailed && (
+                <button
+                  class="b ghost side-cta"
+                  title={lastUserText.slice(0, 120)}
+                  onClick={() => void sendText(lastUserText)}
+                >
+                  Retry last prompt
+                </button>
+              )}
+            </div>
+
+            {plan.length > 0 && (
+              <div class="side-section">
+                <div class="side-h">
+                  Plan
+                  <span class="side-count">
+                    {plan.filter((entry) => entry.status === 'completed').length}/{plan.length}
+                  </span>
+                </div>
+                <ol class="side-plan">
+                  {plan.map((entry, index) => (
+                    <li class={entry.status} key={`${index}-${entry.content.slice(0, 12)}`}>
+                      {entry.status === 'completed' ? (
+                        <Icon name="check" size={11} />
+                      ) : entry.status === 'in_progress' ? (
+                        <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                          <use href="#i-load" />
+                        </svg>
+                      ) : (
+                        <span class="plan-dot" />
+                      )}
+                      <span>{entry.content}</span>
+                      {entry.priority && entry.priority !== 'medium' && (
+                        <span class="plan-pri">{entry.priority}</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+      <ConfirmDialog
+        open={!!pendingPermission && pendingPermission.id !== dismissedPermission}
+        title="Approval needed"
+        icon="hand"
+        onDismiss={() => setDismissedPermission(pendingPermission?.id ?? null)}
+        actions={(pendingPermission?.options ?? []).map((option, index) => ({
+          label: option.name,
+          kind: option.kind.startsWith('allow')
+            ? index === 0
+              ? 'primary'
+              : 'ghost'
+            : 'plain',
+          onClick: () => {
+            if (!pendingPermission) return
+            setDismissedPermission(pendingPermission.id)
+            void answer(pendingPermission, option.optionId)
+          },
+        }))}
+      >
+        {pendingPermission && (
+          <>
+            <p class="dialog-lead">{pendingPermission.title}</p>
+            {pendingPermission.command && <pre class="dialog-cmd">{pendingPermission.command}</pre>}
+            <p>
+              The agent is waiting. Dismissing leaves the request in the timeline so you can decide
+              there later.
+            </p>
+          </>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmResume !== null}
+        title="Resume a large session?"
+        icon="alert"
+        onDismiss={() => setConfirmResume(null)}
+        actions={[
+          {
+            label: 'Cancel',
+            kind: 'plain',
+            onClick: () => setConfirmResume(null),
+          },
+          {
+            label: 'Resume anyway',
+            kind: 'primary',
+            onClick: () => {
+              if (!confirmResume) return
+              confirmedLarge.current.add(confirmResume.path)
+              void attach(
+                { sessionId: confirmResume.id, cwd: confirmResume.cwd, path: confirmResume.path },
+                false,
+              )
+            },
+          },
+        ]}
+      >
+        {confirmResume && (
+          <>
+            <p class="dialog-lead">{confirmResume.label}</p>
+            <p>
+              {(confirmResume.size / (1024 * 1024)).toFixed(1)} MB. OMP may write a second copy of a
+              session this large when it is resumed, roughly doubling what this conversation
+              occupies inside <span class="t-mono">~/.omp/agent/sessions</span>.
+            </p>
+            <p>
+              Reading it from disk needs nothing. Continuing it hands the session to the engine,
+              which is what can produce the copy.
+            </p>
+          </>
+        )}
+      </ConfirmDialog>
+    </>
+  )
+}

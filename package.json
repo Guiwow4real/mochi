@@ -1,0 +1,26 @@
+{
+  "name": "mochi",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "fixture": "node scripts/fixture-run.mjs",
+    "checks": "node scripts/run-checks.mjs"
+  },
+  "dependencies": {
+    "@material/material-color-utilities": "0.4.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "highlight.js": "11.12.0",
+    "marked": "18.3.0",
+    "material": "^3.16.12",
+    "preact": "11.2.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "8.4.0"
+  }
+}

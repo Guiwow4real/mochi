@@ -1,0 +1,74 @@
+import { render } from 'preact'
+import './design/fonts.css'
+import './design/tokens.css'
+import './design/controls.css'
+import './design/chrome.css'
+import './design/workspace.css'
+import './design/settings.css'
+
+import { Shell } from './app/Shell'
+import { Workspace } from './app/Workspace'
+import { Settings } from './app/Settings'
+import { applyTokens, buildPalette, setAccent } from './design/palette'
+import { readSetting } from './app/memory'
+import { mark, watchLongTasks } from './app/diag'
+
+/**
+ * Tokens are a boot concern, not a screen concern: every route needs them, and a screen that
+ * forgets to apply them renders without colour (this was a real defect).
+ */
+// appearance is a stored preference (Settings), not a build-time constant
+setAccent(readSetting('accent'))
+applyTokens(buildPalette())
+if (!document.documentElement.dataset.scheme) {
+  const mode = readSetting('theme')
+  const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+  document.documentElement.dataset.scheme =
+    mode === 'light' || mode === 'dark' ? mode : prefersDark ? 'dark' : 'light'
+}
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+const root = document.getElementById('root')
+if (!root) throw new Error('#root missing')
+
+/** Chat is the product; settings and the design fixture are separate pages. */
+function Routed() {
+  if (location.hash.startsWith('#/settings')) return <Settings />
+  return <Workspace key={location.hash} />
+}
+
+/**
+ * Route changes render immediately.
+ *
+ * This used to run inside `document.startViewTransition` to morph the composer between the start
+ * page and a thread. On WebView2 a transition that starts while the window is not painting can
+ * leave its snapshot on screen — the app looks dimmed and stops responding until the next input
+ * event. Continuity is not worth a frozen window.
+ */
+async function renderRoute() {
+  mark('route', { hash: location.hash, visibility: document.visibilityState })
+  if (import.meta.env.DEV && location.hash.startsWith('#/fixture')) {
+    const { App } = await import('./app/App')
+    render(<Shell>{<App />}</Shell>, root)
+    return
+  }
+  render(<Shell>{<Routed />}</Shell>, root)
+  mark('route-painted', { hash: location.hash })
+}
+
+watchLongTasks()
+void renderRoute()
+window.addEventListener('hashchange', () => void renderRoute())
+
+// Paint instrumentation, off by default: it rewrites the window title, which is visible in
+// the taskbar. Build with VITE_PAINT_TITLE=1 (or `?measure` in dev) to enable measurement.
+const MEASURE = import.meta.env.VITE_PAINT_TITLE === '1' || location.search.includes('measure')
+if (MEASURE) {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const stamp = `ready ${Math.round(performance.now())}`
+      document.title = stamp
+      if ('__TAURI_INTERNALS__' in window) getCurrentWindow().setTitle(stamp).catch(() => {})
+    }),
+  )
+}

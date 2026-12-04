@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+.pnp.*
+.yarn/
+
+# build output
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.exe
+*.dll
+*.pdb
+*.msi
+*.dmg
+*.AppImage
+
+# local artifacts: screenshots and probes of a real machine, never publish
+spike-artifacts/
+
+# local environment
+.env
+.env.*
+*.local
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.history/
+.fleet/
+*.swp
+*.swo
+*.code-workspace
+.cache/
+coverage/
+.eslintcache
