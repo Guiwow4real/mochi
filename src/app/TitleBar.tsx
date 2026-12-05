@@ -123,8 +123,10 @@ export function TitleBar(props: {
       <button
         class="state"
         aria-live="polite"
-        title="Stop the run"
-        onClick={() => window.dispatchEvent(new CustomEvent('mochi:stop'))}
+        title={props.stopping ? 'Waiting for the engine to stop' : 'Stop the run'}
+        onClick={() => {
+          if (!props.stopping) window.dispatchEvent(new CustomEvent('mochi:stop'))
+        }}
       >
         <span class="dot run" style="box-shadow:none" />
         {props.stopping ? 'Stopping…' : props.tool ? `Running · ${props.tool}` : 'Running'}
@@ -171,6 +173,7 @@ export function TitleBar(props: {
         )}
         <span class="here titlebar-title">{props.title}</span>
         {props.dirty && <span class="dot run" title="Unsaved draft" />}
+        {props.note && <span class="tb-note">{props.note}</span>}
       </div>
 
       {pill}

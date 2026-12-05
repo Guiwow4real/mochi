@@ -555,6 +555,12 @@ svg.icon {
 
 /* the fixture measures these two against one baseline */
 .titlebar-title { color: var(--text); font-weight: 500; font-size: 0.8125rem; }
+.tb-note {
+  color: var(--text-4);
+  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
 .titlebar-path {
   color: var(--text-3);
   font-size: 0.75rem;
