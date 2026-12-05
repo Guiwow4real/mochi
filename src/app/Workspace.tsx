@@ -556,21 +556,54 @@ export function Workspace() {
   }, [index.rows, targetRef.cwd])
 
   const append = useCallback(
-    (block: Block) => setBlocks((list) => bound([...list, block])),
+    (block: Block) => {
+      // a direct append (tool row, footer, error) must not overtake buffered stream
+      // text already waiting for its frame — drain it into the same flush window
+      const waiting = Object.entries(streamBuffers.current).filter(([, v]) => v)
+      for (const [kind, text] of waiting) {
+        delete streamBuffers.current[kind as 'user' | 'assistant' | 'thought']
+        const delta = text ?? ''
+        if (!delta) continue
+        setBlocks((list) => {
+          const last = list[list.length - 1]
+          if (last && last.kind === kind) {
+            const next = [...list]
+            next[next.length - 1] = { ...last, text: clampText((last as { text: string }).text + delta) } as Block
+            return next
+          }
+          return bound([...list, { kind, id: nextId(), text: clampText(delta) } as Block])
+        })
+      }
+      setBlocks((list) => bound([...list, block]))
+    },
     [],
   )
 
   /** Appends a delta to the last block of the given kind, or starts one. */
   const appendTo = useCallback((kind: 'user' | 'assistant' | 'thought', text: string) => {
     if (!text) return
-    setBlocks((list) => {
-      const last = list[list.length - 1]
-      if (last && last.kind === kind) {
-        const next = [...list]
-        next[next.length - 1] = { ...last, text: clampText(last.text + text) } as Block
-        return next
-      }
-      return bound([...list, { kind, id: nextId(), text: clampText(text) } as Block])
+    // stream chunks arrive per token; coalescing them into one commit per frame turns
+    // dozens of array copies + re-renders a second into one, with no visible latency
+    const buffer = streamBuffers.current[kind]
+    if (buffer === undefined) {
+      streamBuffers.current[kind] = text
+    } else {
+      streamBuffers.current[kind] = buffer + text
+      return
+    }
+    requestAnimationFrame(() => {
+      const pending = streamBuffers.current[kind]
+      delete streamBuffers.current[kind]
+      if (!pending) return
+      setBlocks((list) => {
+        const last = list[list.length - 1]
+        if (last && last.kind === kind) {
+          const next = [...list]
+          next[next.length - 1] = { ...last, text: clampText(last.text + pending) } as Block
+          return next
+        }
+        return bound([...list, { kind, id: nextId(), text: clampText(pending) } as Block])
+      })
     })
   }, [])
 
@@ -611,6 +644,12 @@ export function Workspace() {
   const confirmedLarge = useRef<Set<string>>(new Set())
   const newSessionRef = useRef<string | null>(null)
   const busyRef = useRef(false)
+  /** Streaming deltas waiting for the next frame, keyed by block kind. */
+  const streamBuffers = useRef<Record<'user' | 'assistant' | 'thought', string | undefined>>({
+    user: undefined,
+    assistant: undefined,
+    thought: undefined,
+  })
   /** While true, ACP updates are the replay of history we already painted from disk. */
   const replayingRef = useRef(false)
   const resumedRef = useRef(false)
