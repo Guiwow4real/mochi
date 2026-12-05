@@ -764,6 +764,11 @@ svg.icon {
   margin: 0 -1px;
 }
 
+/* needs-you is the one state that should pull the eye in the sidebar */
+.sb-label .count.alert { color: var(--err); font-weight: 600; }
+.srow.task-row.needs-you { box-shadow: inset 2px 0 0 var(--err); }
+.srow.task-row.needs-you .meta { color: var(--err); }
+
 /* the Tasks section reflects the one run the window is attached to */
 .task-row { cursor: default; }
 .task-row:hover { background: transparent; }

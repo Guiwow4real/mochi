@@ -570,10 +570,11 @@ export function Shell(props: { children: ComponentChildren }) {
           })}
 
           <div class="sb-label">
-            Tasks <span class="count">{working ? 1 : 0}</span>
+            Tasks{' '}
+            <span class={`count${chrome.state === 'approval' ? ' alert' : ''}`}>{working ? 1 : 0}</span>
           </div>
           {working ? (
-            <div class="srow child task-row">
+            <div class={`srow child task-row${chrome.state === 'approval' ? ' needs-you' : ''}`}>
               <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#i-load" />
               </svg>
