@@ -44,6 +44,12 @@ export function relativeTime(ms: number): string {
   return `${Math.round(days / 30)}mo`
 }
 
+/** Prose form for a sentence ("2h ago"), where a bare "now" reads wrong. */
+export function agoText(ms: number): string {
+  const value = relativeTime(ms)
+  return value === 'now' ? 'just now' : `${value} ago`
+}
+
 /** Last path segment of a cwd, for a readable group label. */
 export function projectName(row: Row): string {
   const source = row.cwd ?? row.dir

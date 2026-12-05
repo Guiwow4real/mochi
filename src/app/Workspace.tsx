@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
 import { setChrome } from './chromeStore'
-import { projectName, relativeTime, sessionLabel } from './sessionMeta'
+import { agoText, projectName, sessionLabel } from './sessionMeta'
 import { ensureIndex, getSnapshotRows, invalidate, useSessionStore } from './sessionStore'
 import { ConfirmDialog } from './Dialog'
 import { launch, magnetize, ripple } from './motion'
@@ -1409,7 +1409,7 @@ export function Workspace() {
                   <span class="dot ok" />
                   <span>{sessionLabel(row)}</span>
                   <span class="when">
-                    {projectName(row)} · {relativeTime(row.modifiedMs)} ago
+                    {projectName(row)} · {agoText(row.modifiedMs)}
                   </span>
                 </button>
               ))}

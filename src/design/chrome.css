@@ -295,6 +295,15 @@ svg.icon {
 }
 .srow.day:hover { background: transparent; color: var(--text-4); }
 
+/* a hairline turns the day label into a quiet divider instead of stray text */
+.srow.day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-left: 8px;
+  background: var(--line);
+}
+
 .dup {
   flex: none;
   font-family: var(--font-mono);
@@ -363,6 +372,16 @@ svg.icon {
 }
 .srow.project .project-link .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srow.project .project-link .meta { margin-left: auto; min-width: 26px; text-align: right; flex: none; }
+
+/* each project carries a stable, muted hue on its folder glyph: scannable, still graphite */
+.srow.project .project-link > .icon {
+  color: color-mix(in srgb, hsl(var(--hue, 220) 42% 60%) 72%, var(--text-3) 28%);
+}
+.srow.project:hover .project-link > .icon,
+.srow.project:focus-within .project-link > .icon {
+  color: color-mix(in srgb, hsl(var(--hue, 220) 58% 64%) 82%, var(--text-2) 18%);
+}
+.srow.project.active .project-link > .icon { color: var(--accent); }
 
 .srow.project .pin {
   position: absolute;
@@ -691,4 +710,13 @@ svg.icon {
 @keyframes busy-in {
   from { opacity: 0; transform: translateY(4px) scale(0.96); }
   to { opacity: 1; transform: none; }
+}
+
+/* search hit: the reason this row matched */
+.hit {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+  padding: 0 1px;
+  margin: 0 -1px;
 }

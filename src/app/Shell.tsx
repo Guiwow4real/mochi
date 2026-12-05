@@ -13,6 +13,20 @@ import { mark } from './diag'
 export type RunState = 'idle' | 'running' | 'approval' | 'done' | 'error'
 
 /** A muted, stable hue per project name: colour as identity, never as decoration. */
+/** First match of the query in a label, so a search shows why a row is in the list. */
+function highlight(text: string, needle: string) {
+  if (!needle) return text
+  const index = text.toLowerCase().indexOf(needle.toLowerCase())
+  if (index < 0) return text
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark class="hit">{text.slice(index, index + needle.length)}</mark>
+      {text.slice(index + needle.length)}
+    </>
+  )
+}
+
 function projectHue(name: string): number {
   let hash = 0
   for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) % 360
@@ -365,7 +379,7 @@ export function Shell(props: { children: ComponentChildren }) {
                         title={row.cwd ?? row.path}
                       >
                         <Icon name="file" size={12} />
-                        <span class="name">{sessionLabel(row)}</span>
+                        <span class="name">{highlight(sessionLabel(row), needle)}</span>
                         {copiesOf(row.path) > 1 && (
                           <span
                             class="dup"
