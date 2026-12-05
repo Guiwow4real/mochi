@@ -150,6 +150,45 @@ export function Shell(props: { children: ComponentChildren }) {
   }, [newOpen])
 
   useEffect(() => {
+    if (!newOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setNewOpen(false)
+        return
+      }
+      // keep Tab inside the sheet: it is the only modal surface that is not a native <dialog>
+      if (event.key === 'Tab') {
+        const card = document.querySelector('.sheet-card')
+        const items = card
+          ? [...card.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')].filter(
+              (node) => !node.hasAttribute('disabled'),
+            )
+          : []
+        if (items.length === 0) return
+        const first = items[0]
+        const last = items[items.length - 1]
+        const active = document.activeElement as HTMLElement | null
+        if (event.shiftKey && (active === first || !card?.contains(active))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (active === last || !card?.contains(active))) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    const focus = window.setTimeout(() => {
+      document.querySelector<HTMLButtonElement>('.sheet .new-row')?.focus()
+    }, 0)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.clearTimeout(focus)
+    }
+  }, [newOpen])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setEntering(false), 900)
     return () => window.clearTimeout(timer)
   }, [])
@@ -172,7 +211,7 @@ export function Shell(props: { children: ComponentChildren }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key.toLowerCase() === 'n') {
         event.preventDefault()
-        location.hash = '#/'
+        setNewOpen(true)
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
