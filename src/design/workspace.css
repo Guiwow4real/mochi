@@ -83,6 +83,12 @@
   transition: background var(--md-motion-micro) var(--md-ease-emphasized),
     color var(--md-motion-micro) var(--md-ease-emphasized);
 }
+.chip > span {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chip:hover { background: var(--surface-3); color: var(--text); }
 .chip .icon { color: var(--text-3); }
 .chip .chev { color: var(--text-4); }
@@ -137,6 +143,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   height: 1.625rem;
   padding: 0 8px;
   border-radius: var(--r-xs);
@@ -146,6 +153,14 @@
   border: none;
   cursor: pointer;
   transition: background var(--md-motion-micro) var(--md-ease-emphasized);
+}
+
+.approval > span {
+  min-width: 0;
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .approval:hover { background: var(--surface-3); }
 .approval[aria-expanded='true'] { background: var(--surface-3); color: var(--text); }
@@ -181,6 +196,7 @@
   border-radius: var(--r-md);
   background: var(--surface-2);
   box-shadow: var(--shadow-pop);
+  max-width: min(360px, calc(100vw - 32px));
 }
 .menu button {
   display: flex;
@@ -196,6 +212,12 @@
   font-size: 0.75rem;
   text-align: left;
   cursor: pointer;
+}
+.menu button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .menu button:hover { background: var(--surface-3); color: var(--text); }
 .menu button.on { color: var(--accent-2); }
@@ -1230,6 +1252,12 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   font-size: 0.6875rem;
   color: var(--accent-2);
   text-transform: lowercase;
+}
+.effort-head span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menu.effort input[type='range'] {
