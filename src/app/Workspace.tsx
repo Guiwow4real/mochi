@@ -1238,6 +1238,16 @@ export function Workspace() {
     if (inputRef.current) grow(inputRef.current)
   }, [draft])
 
+  // the launch screen is a composer first: land with the caret in it, cold start and
+  // "New session" alike (a remount is a fresh mount)
+  useEffect(() => {
+    const query = new URLSearchParams(location.hash.split('?')[1] ?? '')
+    if (query.get('session') || query.get('project') || query.get('cwd')) return
+    const frame = requestAnimationFrame(() => inputRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     if (status !== 'ready' || !resumedRef.current) return
     document.querySelector<HTMLTextAreaElement>('.dock .cmp-input')?.focus()
