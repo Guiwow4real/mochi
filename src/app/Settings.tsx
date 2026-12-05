@@ -207,7 +207,7 @@ export function Settings() {
           <h2 class="set-h">About</h2>
           <div class="set-row">
             <div class="set-label">Mochi</div>
-            <div class="set-value t-mono">0.1.0 · Tauri 2 · Preact 11</div>
+            <div class="set-value t-mono">v{__APP_VERSION__} · MIT · Tauri 2 + Preact 11</div>
           </div>
           <div class="set-row">
             <div class="set-label">Type</div>
@@ -216,6 +216,12 @@ export function Settings() {
           <div class="set-row">
             <div class="set-label">Engine</div>
             <div class="set-value t-mono">omp acp · JSON-RPC 2.0 over stdio</div>
+          </div>
+          <div class="set-row">
+            <div class="set-label">Source</div>
+            <a class="qbtn" href="https://github.com/Guiwow4real/mochi" target="_blank" rel="noreferrer">
+              Repository
+            </a>
           </div>
         </section>
       </div>
