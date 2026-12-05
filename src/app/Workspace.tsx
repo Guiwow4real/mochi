@@ -1385,6 +1385,79 @@ export function Workspace() {
     })
   }, [started, sessionTitle, project, cwd, runState])
 
+  const renderTool = (block: Extract<Block, { kind: 'tool' }>) => {
+                  const open =
+                    openTools[toolKey(block)] ?? (block.status === 'failed' || block.status === 'in_progress')
+                  return (
+                    <div key={block.id} class="ev">
+                      <div class="ev-gut">
+                        <Icon name="terminal" size={14} />
+                      </div>
+                      <div class="ev-body">
+                        <div class={`tool${open ? ' open' : ''}`}>
+                          <button
+                            class="tool-hd"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setOpenTools((map) => {
+                                const next = { ...map, [toolKey(block)]: !open }
+                                writeOpenToolKeys(
+                                  memoryKey,
+                                  Object.entries(next)
+                                    .filter(([, value]) => value)
+                                    .map(([key]) => key),
+                                )
+                                return next
+                              })
+                            }
+                          >
+                            <Icon name="chevright" size={12} />
+                            <span class="tool-name">{TOOL_VERB[block.name] ?? (block.name || 'Ran')}</span>
+                            <span class="tool-arg">
+                              {block.title
+                                .replace(new RegExp(`^${block.name}\\s*:\\s*`, 'i'), '')
+                                .trim() || block.locations?.join(' ') || ''}
+                            </span>
+                            <span class="st">
+                              <Icon
+                                name={block.status === 'failed' ? 'alert' : 'check'}
+                                size={12}
+                              />
+                              <span
+                                class={
+                                  block.status === 'failed'
+                                    ? 'bad'
+                                    : block.status === 'in_progress'
+                                      ? 'run'
+                                      : 'ok'
+                                }
+                              >
+                                {STATUS_TEXT[block.status] ?? block.status}
+                              </span>
+                              {block.startedAt !== undefined && (
+                                <span class="ms">
+                                  {(() => {
+                                    const ms = Math.max(0, (block.endedAt ?? clock) - block.startedAt)
+                                    return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+                                  })()}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                          <div class="tool-bd" hidden={!open}>
+                            {block.input && <pre class="code">{block.input}</pre>}
+                            {block.output && <pre class="code">{block.output}</pre>}
+                            {!block.input && !block.output && (
+                              <pre class="code mut">no payload recorded yet</pre>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                
+  }
+
   return (
     <>
       {!started && targetRow && !confirmResume ? (
@@ -1551,75 +1624,7 @@ export function Workspace() {
                   )
                 }
                 if (block.kind === 'tool') {
-                  const open =
-                    openTools[toolKey(block)] ?? (block.status === 'failed' || block.status === 'in_progress')
-                  return (
-                    <div key={block.id} class="ev">
-                      <div class="ev-gut">
-                        <Icon name="terminal" size={14} />
-                      </div>
-                      <div class="ev-body">
-                        <div class={`tool${open ? ' open' : ''}`}>
-                          <button
-                            class="tool-hd"
-                            aria-expanded={open}
-                            onClick={() =>
-                              setOpenTools((map) => {
-                                const next = { ...map, [toolKey(block)]: !open }
-                                writeOpenToolKeys(
-                                  memoryKey,
-                                  Object.entries(next)
-                                    .filter(([, value]) => value)
-                                    .map(([key]) => key),
-                                )
-                                return next
-                              })
-                            }
-                          >
-                            <Icon name="chevright" size={12} />
-                            <span class="tool-name">{TOOL_VERB[block.name] ?? (block.name || 'Ran')}</span>
-                            <span class="tool-arg">
-                              {block.title
-                                .replace(new RegExp(`^${block.name}\\s*:\\s*`, 'i'), '')
-                                .trim() || block.locations?.join(' ') || ''}
-                            </span>
-                            <span class="st">
-                              <Icon
-                                name={block.status === 'failed' ? 'alert' : 'check'}
-                                size={12}
-                              />
-                              <span
-                                class={
-                                  block.status === 'failed'
-                                    ? 'bad'
-                                    : block.status === 'in_progress'
-                                      ? 'run'
-                                      : 'ok'
-                                }
-                              >
-                                {STATUS_TEXT[block.status] ?? block.status}
-                              </span>
-                              {block.startedAt !== undefined && (
-                                <span class="ms">
-                                  {(() => {
-                                    const ms = Math.max(0, (block.endedAt ?? clock) - block.startedAt)
-                                    return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
-                                  })()}
-                                </span>
-                              )}
-                            </span>
-                          </button>
-                          <div class="tool-bd" hidden={!open}>
-                            {block.input && <pre class="code">{block.input}</pre>}
-                            {block.output && <pre class="code">{block.output}</pre>}
-                            {!block.input && !block.output && (
-                              <pre class="code mut">no payload recorded yet</pre>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )
+                  return renderTool(block)
                 }
                 if (block.kind === 'permission') {
                   return (
