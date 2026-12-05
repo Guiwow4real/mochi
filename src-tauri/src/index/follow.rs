@@ -128,38 +128,49 @@ fn drain(cursor: &mut Cursor) -> (Vec<SessionEvent>, bool) {
     (events, reset)
 }
 
+/// One pump iteration: read the target, drain new bytes, emit what appeared.
+/// Split out of `spawn` so the loop runs under test with a captured sink.
+fn pump<S, E>(target: &Target, cursor: &mut Option<Cursor>, sink: &mut S, emit: E) -> ()
+where
+    E: FnOnce(&mut S, &str, serde_json::Value),
+{
+    let wanted = target.lock().ok().and_then(|guard| guard.clone());
+    match wanted {
+        None => {
+            *cursor = None;
+        }
+        Some((canonical, requested)) => {
+            let same = cursor.as_ref().map(|c| c.path == canonical).unwrap_or(false);
+            if !same {
+                *cursor = Some(Cursor::new(canonical.clone()));
+            }
+            if let Some(state) = cursor.as_mut() {
+                let (events, reset) = drain(state);
+                if reset || !events.is_empty() {
+                    emit(
+                        sink,
+                        "session://append",
+                        serde_json::json!({
+                            "path": requested,
+                            "events": events,
+                            "reset": reset,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// One thread for the whole app. It sleeps until a target is set, so an idle window is free.
 pub fn spawn(app: AppHandle, target: Target) {
     thread::spawn(move || {
         let mut cursor: Option<Cursor> = None;
         loop {
-            let wanted = target.lock().ok().and_then(|guard| guard.clone());
-
-            match wanted {
-                None => {
-                    cursor = None;
-                }
-                Some((canonical, requested)) => {
-                    let same = cursor.as_ref().map(|c| c.path == canonical).unwrap_or(false);
-                    if !same {
-                        cursor = Some(Cursor::new(canonical.clone()));
-                    }
-                    if let Some(state) = cursor.as_mut() {
-                        let (events, reset) = drain(state);
-                        if reset || !events.is_empty() {
-                            let _ = app.emit(
-                                "session://append",
-                                serde_json::json!({
-                                    "path": requested,
-                                    "events": events,
-                                    "reset": reset,
-                                }),
-                            );
-                        }
-                    }
-                }
-            }
-
+            // the sink is the handle itself; `emit` borrows it once per iteration
+            pump(&target, &mut cursor, &mut (), |_, event, payload| {
+                let _ = app.emit(event, payload);
+            });
             thread::sleep(TICK);
         }
     });
@@ -256,6 +267,51 @@ mod tests {
         let result = set_target(&root, &target, outside.to_str());
         assert!(result.is_err(), "a path outside the root is refused");
         assert!(target.lock().unwrap().is_none(), "the refusal leaves no target");
+    }
+
+    /// The loop as the UI meets it: set a target, append lines, one pump emits them;
+    /// point elsewhere and the next pump reports a reset. Zero GUI involved.
+    #[test]
+    fn pump_loop_emits_and_resets() {
+        let dir = std::env::temp_dir().join("mochi-follow-pump-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("live.jsonl");
+        std::fs::write(&path, b"").unwrap();
+        let root = dir.clone();
+        let target = new_target();
+        set_target(&root, &target, path.to_str()).unwrap();
+
+        let mut cursor: Option<Cursor> = None;
+        let mut emitted: Vec<(String, serde_json::Value)> = Vec::new();
+        let mut pump_once = |cursor: &mut Option<Cursor>, sink: &mut Vec<(String, serde_json::Value)>| {
+            pump(&target, cursor, sink, |sink, event, payload| {
+                sink.push((event.to_string(), payload));
+            });
+        };
+
+        // quiet file: nothing emitted
+        pump_once(&mut cursor, &mut emitted);
+        assert!(emitted.is_empty());
+
+        // one user line appears: one append event carrying it
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(message("user", "live hi").as_bytes()).unwrap();
+        file.flush().unwrap();
+        pump_once(&mut cursor, &mut emitted);
+        assert_eq!(emitted.len(), 1);
+        assert_eq!(emitted[0].0, "session://append");
+        assert_eq!(emitted[0].1["path"], path.to_str().unwrap());
+        assert_eq!(emitted[0].1["reset"], false);
+        let events = emitted[0].1["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["kind"], "user");
+        assert_eq!(events[0]["text"], "live hi");
+
+        // rewrite the whole file SMALLER (the compaction shape): reset is reported
+        std::fs::write(&path, message("assistant", "x").as_bytes()).unwrap();
+        pump_once(&mut cursor, &mut emitted);
+        assert_eq!(emitted.len(), 2);
+        assert_eq!(emitted[1].1["reset"], true);
     }
 
     #[test]

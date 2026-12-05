@@ -678,56 +678,6 @@ svg.icon {
 }
 .ctx button:hover { background: var(--surface-3); color: var(--text); }
 
-/* ── new session: pick a folder ─────────────────────────────────────────── */
-.new-session { width: min(420px, calc(100vw - 48px)); }
-.new-list { max-height: 320px; overflow-y: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
-.new-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.new-row:hover { background: var(--surface-3); color: var(--text); }
-.new-row .icon { color: var(--text-3); }
-.new-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-row .meta { font-size: 11px; color: var(--text-4); }
-
-/* The new-session sheet is an absolute layer inside the app, not a fixed window overlay:
-   a brand-new fixed layer that animates in can stop presenting frames on WebView2. No animation,
-   no transform hack — it is mounted visible on the first frame. */
-.sheet {
-  position: absolute;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 84px 24px 24px;
-  background: color-mix(in srgb, #000 45%, transparent);
-}
-
-.sheet-card {
-  width: min(460px, calc(100vw - 48px));
-  border: 1px solid var(--line-mid);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-  color: var(--text);
-  box-shadow: var(--shadow-pop);
-}
-
-.new-row.pick { color: var(--text); }
-.new-row.pick .icon { color: var(--accent); }
-.new-sep { height: 1px; margin: 6px 2px; background: var(--line); }
-
 /* ── corner busy indicator: appears only for work that takes a beat ──────── */
 .busy {
   position: fixed;

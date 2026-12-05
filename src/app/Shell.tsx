@@ -1,6 +1,5 @@
 import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import { Icon, IconSprite } from './icons'
 import { CommandPalette } from './controls'
 import { TitleBar } from './TitleBar'
@@ -63,7 +62,6 @@ export function Shell(props: { children: ComponentChildren }) {
     const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 60_000)
     return () => window.clearInterval(timer)
   }, [])
-  const [newOpen, setNewOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [entering, setEntering] = useState(() => !hasEnteredOnce)
   useEffect(() => {
@@ -164,52 +162,6 @@ export function Shell(props: { children: ComponentChildren }) {
     navRef.current?.querySelector('.srow.active')?.scrollIntoView({ block: 'nearest' })
   }, [activeSession, activeProject])
 
-  useEffect(() => {
-    if (!newOpen) return
-    mark('new-session-open')
-    requestAnimationFrame(() => mark('new-session-frame'))
-    const timer = window.setTimeout(() => mark('new-session-settled'), 50)
-    return () => window.clearTimeout(timer)
-  }, [newOpen])
-
-  useEffect(() => {
-    if (!newOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setNewOpen(false)
-        return
-      }
-      // keep Tab inside the sheet: it is the only modal surface that is not a native <dialog>
-      if (event.key === 'Tab') {
-        const card = document.querySelector('.sheet-card')
-        const items = card
-          ? [...card.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')].filter(
-              (node) => !node.hasAttribute('disabled'),
-            )
-          : []
-        if (items.length === 0) return
-        const first = items[0]
-        const last = items[items.length - 1]
-        const active = document.activeElement as HTMLElement | null
-        if (event.shiftKey && (active === first || !card?.contains(active))) {
-          event.preventDefault()
-          last.focus()
-        } else if (!event.shiftKey && (active === last || !card?.contains(active))) {
-          event.preventDefault()
-          first.focus()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    const focus = window.setTimeout(() => {
-      document.querySelector<HTMLButtonElement>('.sheet .new-row')?.focus()
-    }, 0)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.clearTimeout(focus)
-    }
-  }, [newOpen])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setEntering(false), 900)
@@ -233,8 +185,9 @@ export function Shell(props: { children: ComponentChildren }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key.toLowerCase() === 'n') {
+        // "New session" means the launch screen: the same hero the app opens on
         event.preventDefault()
-        setNewOpen(true)
+        location.hash = '#/'
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -277,7 +230,10 @@ export function Shell(props: { children: ComponentChildren }) {
 
   const pickPalette = (id: string) => {
     setPaletteOpen(false)
-    if (id === 'new-session') return setNewOpen(true)
+    if (id === 'new-session') {
+      location.hash = '#/'
+      return
+    }
     if (id === 'settings') {
       location.hash = '#/settings'
       return
@@ -362,7 +318,7 @@ export function Shell(props: { children: ComponentChildren }) {
             class="nav-item"
             onClick={() => {
               mark('new-session-click', { visibility: document.visibilityState, rows: rows.length })
-              setNewOpen(true)
+              location.hash = '#/'
             }}
           >
             <Icon name="plus" size={14} />
@@ -737,69 +693,6 @@ export function Shell(props: { children: ComponentChildren }) {
         <div class="canvas">{props.children}</div>
       </main>
 
-        {newOpen && (
-          <div class="sheet" onClick={() => setNewOpen(false)}>
-            <div
-              class="sheet-card new-session"
-              role="dialog"
-              aria-modal="true"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div class="dialog-head">
-                <Icon name="plus" size={16} />
-                <h2>New session</h2>
-              </div>
-              <div class="dialog-body">
-                <p class="set-note">Pick the folder the agent should work in.</p>
-                <div class="new-list">
-                  <button
-                    class="new-row pick"
-                    onClick={async () => {
-                      try {
-                        const picked = await openFolderDialog({
-                          directory: true,
-                          multiple: false,
-                          title: 'Choose the folder the agent works in',
-                        })
-                        if (typeof picked === 'string' && picked) {
-                          location.hash = `#/?cwd=${encodeURIComponent(picked)}`
-                          setNewOpen(false)
-                        }
-                      } catch {
-                        /* the picker is a Tauri capability; a browser build simply has none */
-                      }
-                    }}
-                  >
-                    <Icon name="folder" size={14} />
-                    <span class="name">Choose folder…</span>
-                    <span class="meta">anywhere</span>
-                  </button>
-                  <div class="new-sep" />
-                  {ordered.map((candidate) => (
-                    <button
-                      key={candidate.key}
-                      class="new-row"
-                      onClick={() => {
-                        location.hash = `#/?cwd=${encodeURIComponent(candidate.key)}`
-                        setNewOpen(false)
-                      }}
-                    >
-                      <Icon name="folder" size={14} />
-                      <span class="name">{candidate.name}</span>
-                      <span class="meta">{candidate.count}</span>
-                    </button>
-                  ))}
-                  {ordered.length === 0 && (
-                    <div class="empty-note">{loading ? 'Indexing sessions…' : 'No projects indexed yet'}</div>
-                  )}
-                </div>
-              </div>
-              <div class="dialog-actions">
-                <button class="b plain" onClick={() => setNewOpen(false)}>Cancel</button>
-              </div>
-            </div>
-          </div>
-        )}
     </div>
   )
 }
