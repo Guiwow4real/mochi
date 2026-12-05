@@ -442,6 +442,7 @@ export function Workspace() {
   const [sideOpen, setSideOpen] = useState(() => readSetting('inspector') !== 'closed')
   const [attachedPath, setAttachedPath] = useState<string | null>(attachedSession)
   const [dismissedPermission, setDismissedPermission] = useState<string | null>(null)
+  const pendingPermissionIdRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
   const [copied, setCopied] = useState<string | null>(null)
   const sendRef = useRef<HTMLButtonElement>(null)
@@ -1195,6 +1196,15 @@ export function Workspace() {
     return false
   }, [blocks])
 
+  // a dismissed approval can be brought back from the title bar
+  useEffect(() => {
+    const reopen = () => {
+      if (pendingPermissionIdRef.current) setDismissedPermission(null)
+    }
+    window.addEventListener('mochi:approval', reopen)
+    return () => window.removeEventListener('mochi:approval', reopen)
+  }, [])
+
   // the title bar's Failed pill asks for a retry; the prompt lives here
   useEffect(() => {
     const retry = () => {
@@ -1268,6 +1278,9 @@ export function Workspace() {
 
   const busy = status === 'running' || status === 'starting'
   const attached = attachedPath !== null && attachedPath === targetRow?.path
+  pendingPermissionIdRef.current =
+    blocks.find((block) => block.kind === 'permission' && !block.answered)?.id ?? null
+
   const pendingPermission = blocks.find(
     (block): block is Extract<Block, { kind: 'permission' }> =>
       block.kind === 'permission' && !block.answered,

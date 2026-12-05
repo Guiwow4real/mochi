@@ -122,10 +122,14 @@ export function TitleBar(props: {
         Running{elapsed && <span class="state-count">{elapsed}</span>}
       </span>
     ) : props.state === 'approval' ? (
-      <span class="state warn" role="status" aria-live="polite">
+      <button
+        class="state warn"
+        title="Show the approval request"
+        onClick={() => window.dispatchEvent(new CustomEvent('mochi:approval'))}
+      >
         <span class="dot warn" style="box-shadow:none" />
         Approval
-      </span>
+      </button>
     ) : props.state === 'error' ? (
       <button
         class="state err"
