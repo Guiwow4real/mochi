@@ -111,6 +111,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding: 7px 8px 8px 10px;
 }
 .cmp-foot .spacer { margin-left: auto; }
@@ -1033,6 +1035,17 @@ pre.code .key { color: var(--accent-2); }
 @media (max-width: 1080px) {
   .start { padding: 0 24px 48px; }
   .events-inner, .dock-inner { padding: 0 24px; }
+}
+
+/* narrow windows: the composer keeps one row of controls that matter and the
+   transcript gets its horizontal space back */
+@media (max-width: 900px) {
+  .start { padding: 0 16px 40px; }
+  .events-inner, .dock-inner { padding: 0 16px; }
+  .side { width: 15rem; padding: 12px 12px 20px; }
+  .cmp-foot { padding: 6px 6px 7px 8px; }
+  .cmp-foot .kbd { display: none; }
+  .jump { right: 16px; }
 }
 
 /* ── dialogs: the one place a decision is allowed to interrupt ────────────── */
