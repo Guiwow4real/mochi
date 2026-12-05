@@ -574,13 +574,27 @@ export function Shell(props: { children: ComponentChildren }) {
             <span class={`count${chrome.state === 'approval' ? ' alert' : ''}`}>{working ? 1 : 0}</span>
           </div>
           {working ? (
-            <div class={`srow child task-row${chrome.state === 'approval' ? ' needs-you' : ''}`}>
-              <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#i-load" />
-              </svg>
-              <span class="name">{chrome.title || 'Current session'}</span>
-              <span class="meta">{chrome.state === 'approval' ? 'needs you' : 'running'}</span>
-            </div>
+            chrome.state === 'approval' ? (
+              <button
+                class="srow child task-row needs-you"
+                title="Show the approval request"
+                onClick={() => window.dispatchEvent(new CustomEvent('mochi:approval'))}
+              >
+                <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#i-load" />
+                </svg>
+                <span class="name">{chrome.title || 'Current session'}</span>
+                <span class="meta">needs you</span>
+              </button>
+            ) : (
+              <div class="srow child task-row">
+                <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#i-load" />
+                </svg>
+                <span class="name">{chrome.title || 'Current session'}</span>
+                <span class="meta">running</span>
+              </div>
+            )
           ) : (
             <div class="empty-note">No running tasks</div>
           )}
