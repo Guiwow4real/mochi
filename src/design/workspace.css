@@ -744,6 +744,13 @@ pre.code {
   overflow-x: auto;
   white-space: pre;
 }
+
+/* tool payloads scroll inside their own box; a 5k-line dump must not push the timeline away */
+.tool-bd pre.code {
+  max-height: 18rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 pre.code .mut { color: var(--text-4); }
 pre.code .add { color: var(--ok); }
 pre.code .del { color: var(--err); }
