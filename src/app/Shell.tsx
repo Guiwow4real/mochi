@@ -519,13 +519,20 @@ export function Shell(props: { children: ComponentChildren }) {
                                 event.preventDefault()
                                 event.stopPropagation()
                                 const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                                // siblings share the conversation's chain root, not the
+                                // label: same-title reruns are separate conversations
+                                const thisRoot = chainRoot(row, new Map(all.map((group) => [group.row.path, group.row] as const)))
                                 const same = all
                                   .filter((group) => group.row.path !== row.path)
-                                  .filter((group) => sessionLabel(group.row) === sessionLabel(row))
+                                  .filter((group) => {
+                                    const label = sessionLabel(group.row)
+                                    if (label === 'Untitled') return false
+                                    return chainRoot(group.row, new Map(all.map((other) => [other.row.path, other.row] as const))) === thisRoot
+                                  })
                                 setMenu({
                                   x: rect.left,
                                   y: rect.bottom + 4,
-                                  title: `${copiesOf(row.path)} copies of "${sessionLabel(row)}"`,
+                                  title: `${copiesOf(row.path)} files of this conversation`,
                                   items: [
                                     {
                                       label: 'This one',
@@ -535,7 +542,7 @@ export function Shell(props: { children: ComponentChildren }) {
                                       },
                                     },
                                     ...same.map((group) => ({
-                                      label: `Other copy · ${relativeTime(group.row.modifiedMs)}`,
+                                      label: `Another file · ${relativeTime(group.row.modifiedMs)}`,
                                       icon: 'file' as const,
                                       run: () => {
                                         location.hash = `#/?session=${encodeURIComponent(group.row.path)}`
