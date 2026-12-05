@@ -160,7 +160,11 @@ export function Settings() {
           <div class="set-row">
             <div class="set-label">
               Approval
-              <span class="set-note">Default for new sessions; the composer can override it per session.</span>
+              <span class="set-note">
+                Default for new sessions; the composer can override it per session. With ask
+                first, every command and file write waits for your click; YOLO runs everything
+                unprompted.
+              </span>
             </div>
             <div class="seg" role="group" aria-label="Approval">
               <button
