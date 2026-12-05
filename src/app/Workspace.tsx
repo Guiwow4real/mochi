@@ -1336,6 +1336,12 @@ export function Workspace() {
     return shown.filter((block) => blockText(block).toLowerCase().includes(needle)).length
   }, [shown, findQuery])
   const findIndexRef = useRef(0)
+  // a new query restarts the walk from the top; the cursor is only meaningful within one query
+  const findIndexRefQuery = useRef('')
+  if (findIndexRefQuery.current !== findQuery) {
+    findIndexRefQuery.current = findQuery
+    findIndexRef.current = 0
+  }
   // Enter walks the matches in order; Shift+Enter walks backwards
   const jumpToMatch = (step: 1 | -1) => {
     const scope = eventsRef.current
