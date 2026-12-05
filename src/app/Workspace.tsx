@@ -461,7 +461,12 @@ export function Workspace() {
   const [plan, setPlan] = useState<PlanEntry[]>([])
   const [planOpen, setPlanOpen] = useState(true)
   const [sideOpen, setSideOpen] = useState(() => readSetting('inspector') !== 'closed')
-  const [attachedPath, setAttachedPath] = useState<string | null>(attachedSession)
+  const [attachedPath, setAttachedPath] = useState<string | null>(() => {
+    // the hash is the truth on mount; the module var would carry a stale attachment
+    // across remounts and let another screen's writes land here
+    const params = new URLSearchParams(location.hash.split('?')[1] ?? '')
+    return params.get('session')
+  })
   const [dismissedPermission, setDismissedPermission] = useState<string | null>(null)
   const pendingPermissionIdRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
@@ -768,7 +773,9 @@ export function Workspace() {
       'session://append',
       (event) => {
         if (busyRef.current) return
-        const current = attachedPath ?? attachedSession
+        // instance state only: the module-level attachedSession outlives a remount and
+        // would let a CLI write to a previously-open file hijack this screen
+        const current = previewRow?.path ?? attachedPath
         if (!current || event.payload.path !== current) return
         if (event.payload.reset) {
           void previewTranscriptRef.current?.(current)
@@ -805,7 +812,7 @@ export function Workspace() {
     }).then((fn) => disposers.push(fn))
 
     return () => disposers.forEach((fn) => fn())
-  }, [append, appendTo, upsertTool])
+  }, [append, appendTo, upsertTool, attachedPath, previewRow])
 
   /** Hands the session to the engine. The agent replays it, so the timeline refills itself. */
   const attach = useCallback(
