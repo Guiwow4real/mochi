@@ -102,21 +102,32 @@ export function Shell(props: { children: ComponentChildren }) {
   }, [visible, pinned])
 
   /**
-   * OMP copies a session file on resume and keeps the title, so one conversation can appear as
-   * four rows. Rows sharing a title (newest wins) collapse into one entry with a `×N` count.
+   * One conversation can appear as several rows: OMP keeps a resumed large session's title
+   * but appends into a fresh file linked through `parentSession` (the ×N copies). Rows are
+   * collapsed by the strongest available identity — chain link first (newest wins), title
+   * only as the fallback — so unrelated sessions that merely share a title stay separate.
    */
   const dedupe = useCallback((rows: typeof ordered[number]['rows']) => {
     const groups = new Map<string, { row: (typeof rows)[number]; copies: number }>()
     const order: string[] = []
+    const byPath = new Map(rows.map((row) => [row.path, row] as const))
+    // Follow parentSession links up to the conversation's oldest file and key by it:
+    // every file of one resumed conversation collapses onto the same group. A link is
+    // either an absolute path or a bare session id; missing targets (older files
+    // outside this page) leave the row keyed by itself.
+    const rootOf = (row: (typeof rows)[number]): string => {
+      let current = row
+      for (let guard = 0; current.parentSession && guard < 32; guard++) {
+        const link = current.parentSession
+        const parent = byPath.get(link) ?? [...byPath.values()].find((candidate) => candidate.sessionId === link)
+        if (!parent) break
+        current = parent
+      }
+      return current.path
+    }
     for (const row of rows) {
       const label = sessionLabel(row)
-      if (label === 'Untitled') {
-        const key = `untitled:${row.path}`
-        order.push(key)
-        groups.set(key, { row, copies: 1 })
-        continue
-      }
-      const key = `title:${label}`
+      const key = label === 'Untitled' ? `untitled:${row.path}` : `chain:${rootOf(row)}`
       const existing = groups.get(key)
       if (existing) {
         existing.copies += 1
@@ -517,7 +528,7 @@ export function Shell(props: { children: ComponentChildren }) {
                           {copiesOf(row.path) > 1 && (
                             <button
                               class="dup"
-                              title={`${copiesOf(row.path)} files share this title — click to list them`}
+                              title={`${copiesOf(row.path)} files of this conversation — click to list them`}
                               onClick={(event) => {
                                 event.preventDefault()
                                 event.stopPropagation()

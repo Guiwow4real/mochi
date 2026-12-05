@@ -52,6 +52,8 @@ pub struct SessionRow {
     /// Real working directory from the `session` record — authoritative, unlike the folder name.
     pub cwd: Option<String>,
     pub started_at: Option<String>,
+    /// Session file this one continues, as written in the header (path or id).
+    pub parent_session: Option<String>,
     pub size: u64,
     pub modified_ms: u64,
 }
@@ -92,6 +94,9 @@ struct Head {
     title_source: Option<String>,
     cwd: Option<String>,
     started_at: Option<String>,
+    /// Session file this one continues (OMP keeps appending to a fresh file when a
+    /// large session is resumed, linking old → new through `parentSession`).
+    parent_session: Option<String>,
 }
 
 fn read_head(path: &Path) -> Head {
@@ -101,6 +106,7 @@ fn read_head(path: &Path) -> Head {
         title_source: None,
         cwd: None,
         started_at: None,
+        parent_session: None,
     };
     let file = match fs::File::open(path) {
         Ok(f) => f,
@@ -127,6 +133,11 @@ fn read_head(path: &Path) -> Head {
             }
             Some("session") => {
                 head.session_id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
+                head.parent_session = value
+                    .get("parentSession")
+                    .and_then(|v| v.as_str())
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string);
                 head.cwd = value.get("cwd").and_then(|v| v.as_str()).map(str::to_string);
                 head.started_at = value.get("timestamp").and_then(|v| v.as_str()).map(str::to_string);
                 head.title_source = value
@@ -297,6 +308,7 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
                 title_source: head.title_source,
                 cwd: head.cwd,
                 started_at: head.started_at,
+                parent_session: head.parent_session,
                 size: meta.len(),
                 modified_ms: modified_ms(&meta),
             });

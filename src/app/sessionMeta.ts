@@ -11,8 +11,20 @@ export type Row = {
   titleSource: string | null
   cwd: string | null
   startedAt: string | null
+  /** Session file this one continues (OMP rolls resumed large sessions into a new file). */
+  parentSession: string | null
   size: number
   modifiedMs: number
+}
+
+/**
+ * True when `row` continues `other`'s file. OMP writes `parentSession` as either an
+ * absolute path or a bare session id, so both shapes are recognised.
+ */
+export function continuesRow(row: Row, other: Row): boolean {
+  const link = row.parentSession
+  if (!link) return false
+  return link === other.path || link.endsWith(other.path.replace(/\\/g, '/').split('/').pop() ?? '␀') || link === other.sessionId
 }
 
 export type ScanReport = {

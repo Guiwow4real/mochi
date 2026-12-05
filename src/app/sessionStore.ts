@@ -110,6 +110,7 @@ function demoSnapshot(): Snapshot {
       titleSource: 'demo',
       cwd: project.key,
       startedAt: null,
+      parentSession: null,
       size: 4096 + index * 512,
       modifiedMs: now - index * 3_600_000 - projectIndex * 86_400_000,
     })),
