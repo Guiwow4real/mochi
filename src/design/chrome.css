@@ -793,3 +793,6 @@ button.state {
 }
 button.state:hover { filter: brightness(1.14); }
 button.state:active { filter: brightness(0.96); }
+
+/* a session touched in the last 15 minutes reads as still warm */
+.srow .meta.fresh { color: var(--accent-line); }

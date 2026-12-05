@@ -505,7 +505,11 @@ export function Shell(props: { children: ComponentChildren }) {
                             </span>
                           )}
                         </a>
-                        <span class="meta">{relativeTime(row.modifiedMs)}</span>
+                        <span
+                          class={`meta${Date.now() - row.modifiedMs < 15 * 60_000 ? ' fresh' : ''}`}
+                        >
+                          {relativeTime(row.modifiedMs)}
+                        </span>
                         <button
                           class="row-more"
                           aria-label={`Actions for ${sessionLabel(row)}`}
