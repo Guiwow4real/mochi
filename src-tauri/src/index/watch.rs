@@ -22,10 +22,27 @@ const MAX_WAIT: Duration = Duration::from_millis(700);
 
 /// Watches the sessions tree and emits `index://changed` once per burst.
 /// The watcher is moved into the thread so it outlives this call.
+/// One watcher per process: a renderer reload re-invokes `watch_start`, and a second
+/// thread over the same tree would double every event.
+static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn spawn_watcher(app: AppHandle, root: PathBuf) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
     if !root.is_dir() {
         return Err(format!("sessions root missing: {}", root.display()));
     }
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let result = spawn_watcher_inner(app, root);
+    if result.is_err() {
+        // a failed start must not block a later retry
+        WATCHING.store(false, Ordering::SeqCst);
+    }
+    result
+}
+
+fn spawn_watcher_inner(app: AppHandle, root: PathBuf) -> Result<(), String> {
     let (tx, rx) = channel();
     let mut watcher = RecommendedWatcher::new(
         move |result| {
