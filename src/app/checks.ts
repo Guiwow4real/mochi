@@ -359,6 +359,18 @@ export async function runChecks(): Promise<CheckResult[]> {
   expect('s7.diff.add', 'Added row uses diffAddBg', sameColor(style(add)?.backgroundColor ?? '', token('diff-add-bg')), style(add)?.backgroundColor, token('diff-add-bg'))
   expect('s7.diff.del', 'Removed row uses diffDelBg', sameColor(style(del)?.backgroundColor ?? '', token('diff-del-bg')), style(del)?.backgroundColor, token('diff-del-bg'))
 
+  /* ---- S7b chrome store contract -------------------------------------- */
+  // setChrome merges: a probe that publishes only state must not erase the
+  // fixture's project breadcrumb (this exact bug shipped once)
+  {
+    const before = find('.titlebar-path')?.textContent ?? ''
+    setChrome({ state: 'idle' })
+    await wait(40)
+    const after = find('.titlebar-path')?.textContent ?? ''
+    expect('s7b.merge', 'setChrome keeps fields it was not given', before !== '' && after === before, `${before || '∅'} → ${after || '∅'}`, 'project survives')
+    setChrome({ title: undefined, state: undefined })
+  }
+
   /* ---- S8 title bar pills --------------------------------------------- */
   // the pills live in the real shell, not the fixture; the fixture's chrome is
   // set through chromeStore, so drive the store directly and let the pills render
