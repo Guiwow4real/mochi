@@ -1379,3 +1379,13 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .find-close:hover { color: var(--text-1); background: var(--surface-2); }
 .ev-dim { opacity: 0.22; transition: opacity 140ms var(--ease-out); }
+
+/* Enter lands on a match: one soft ring, gone in under a second */
+.find-hit {
+  animation: find-hit 0.85s var(--ease-out) 1;
+}
+@keyframes find-hit {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
+  40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-line) 40%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
+}

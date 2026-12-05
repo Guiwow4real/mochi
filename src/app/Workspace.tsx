@@ -1315,6 +1315,19 @@ export function Workspace() {
     const needle = findQuery.toLowerCase()
     return shown.filter((block) => blockText(block).toLowerCase().includes(needle)).length
   }, [shown, findQuery])
+  const findIndexRef = useRef(0)
+  // Enter walks the matches in order; Shift+Enter walks backwards
+  const jumpToMatch = (step: 1 | -1) => {
+    const scope = eventsRef.current
+    if (!scope || findMatches === 0) return
+    const hits = Array.from(scope.querySelectorAll<HTMLElement>('.events-inner .ev:not(.ev-dim)'))
+    if (hits.length === 0) return
+    findIndexRef.current = (findIndexRef.current + step + hits.length) % hits.length
+    const target = hits[findIndexRef.current]
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    target.classList.add('find-hit')
+    window.setTimeout(() => target.classList.remove('find-hit'), 900)
+  }
 
   // three or more identical tool calls in a row read as one action, not as three rows
   const toolRuns = useMemo(() => {
@@ -1989,7 +2002,11 @@ export function Workspace() {
                   if (event.key === 'Escape') {
                     setFindOpen(false)
                     setFindQuery('')
+                    findIndexRef.current = 0
                     inputRef.current?.focus()
+                  } else if (event.key === 'Enter') {
+                    event.preventDefault()
+                    jumpToMatch(event.shiftKey ? -1 : 1)
                   }
                 }}
               />
