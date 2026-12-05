@@ -445,6 +445,7 @@ export function Workspace() {
   const [clock, setClock] = useState(() => Date.now())
   const [copied, setCopied] = useState<string | null>(null)
   const sendRef = useRef<HTMLButtonElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const eventsRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -1075,6 +1076,10 @@ export function Workspace() {
 
   // opening a session focuses the composer, so continuing is one keystroke
   useEffect(() => {
+    if (inputRef.current) grow(inputRef.current)
+  }, [draft])
+
+  useEffect(() => {
     if (status !== 'ready' || !resumedRef.current) return
     document.querySelector<HTMLTextAreaElement>('.dock .cmp-input')?.focus()
   }, [status])
@@ -1276,6 +1281,12 @@ export function Workspace() {
   const fallbackTitle = targetRow ? sessionLabel(targetRow) : 'Session'
   const sessionTitle = asked ? (asked.length > 46 ? `${asked.slice(0, 46)}…` : asked) : fallbackTitle
 
+  /** The composer grows with the draft up to a cap, then scrolls. */
+  const grow = (element: HTMLTextAreaElement) => {
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(200, Math.max(44, element.scrollHeight))}px`
+  }
+
   const composer = (dock: boolean) => (
     <div class="composer">
       {!dock && (
@@ -1301,7 +1312,12 @@ export function Workspace() {
           }
           value={draft}
           aria-label="Message the agent"
-          onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
+          ref={inputRef}
+          onInput={(e) => {
+            const element = e.currentTarget as HTMLTextAreaElement
+            setDraft(element.value)
+            grow(element)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
