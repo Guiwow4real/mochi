@@ -782,3 +782,10 @@ svg.icon {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* the failed pill is the retry button; it has to look like a pill, not a form control */
+button.state {
+  font-family: inherit;
+  cursor: pointer;
+}
+button.state.err:hover { filter: brightness(1.15); }

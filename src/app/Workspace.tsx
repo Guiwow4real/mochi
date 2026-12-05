@@ -1195,6 +1195,15 @@ export function Workspace() {
     return false
   }, [blocks])
 
+  // the title bar's Failed pill asks for a retry; the prompt lives here
+  useEffect(() => {
+    const retry = () => {
+      if (lastUserText && !busyRef.current) void sendText(lastUserText)
+    }
+    window.addEventListener('mochi:retry', retry)
+    return () => window.removeEventListener('mochi:retry', retry)
+  }, [lastUserText, sendText])
+
   const toolStats = useMemo(() => {
     const tools = blocks.filter((block): block is Extract<Block, { kind: 'tool' }> => block.kind === 'tool')
     if (tools.length === 0) return null

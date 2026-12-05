@@ -127,10 +127,14 @@ export function TitleBar(props: {
         Approval
       </span>
     ) : props.state === 'error' ? (
-      <span class="state err" role="status">
+      <button
+        class="state err"
+        title="Retry the last prompt"
+        onClick={() => window.dispatchEvent(new CustomEvent('mochi:retry'))}
+      >
         <span class="dot err" style="box-shadow:none" />
-        Failed
-      </span>
+        Failed · retry
+      </button>
     ) : null
 
   return (
