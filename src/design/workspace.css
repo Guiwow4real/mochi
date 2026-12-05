@@ -566,7 +566,7 @@
   font-size: 0.75rem;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   padding: 1px 4px;
 }
 .md pre {
@@ -1228,7 +1228,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .menu.effort input[type='range']::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: linear-gradient(
     to right,
     var(--accent) 0%,
@@ -1293,7 +1293,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   height: 28px;
   padding: 0 12px 0 9px;
   border: 1px solid var(--line-mid);
-  border-radius: 14px;
+  border-radius: var(--r-xl);
   background: var(--surface-2);
   color: var(--text-2);
   font-size: 0.75rem;
@@ -1307,14 +1307,14 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .side-meter {
   height: 4px;
   margin-top: 8px;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--surface-3);
   overflow: hidden;
 }
 .side-meter-fill {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--accent);
   transition: width 200ms var(--ease-out), background 200ms var(--ease-out);
 }
@@ -1341,7 +1341,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   margin-top: 0.35rem;
   padding: 0.1rem 0.5rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-3);
   font-size: 0.72rem;
@@ -1397,7 +1397,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   cursor: pointer;
   padding: 0.15rem;
   display: flex;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
 }
 .find-close:hover { color: var(--text-1); background: var(--surface-2); }
 .ev-dim { opacity: 0.22; transition: opacity 140ms var(--ease-out); }

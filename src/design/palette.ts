@@ -297,7 +297,7 @@ function block(selector: string, scheme: Scheme): string {
 
   lines.push('  /* ── shape ────────────────────────────────────────────────────── */')
   for (const [k, v] of Object.entries(SHAPE)) lines.push(`  --md-shape-${k}: ${v};`)
-  lines.push(`  --r-xs: ${SHAPE.xs}; --r-sm: ${SHAPE.sm}; --r-md: ${SHAPE.md}; --r-lg: ${SHAPE.lg};`)
+  lines.push(`  --r-xs: ${SHAPE.xs}; --r-sm: ${SHAPE.sm}; --r-md: ${SHAPE.md}; --r-lg: ${SHAPE.lg}; --r-xl: ${SHAPE.xl}; --r-full: ${SHAPE.full};`)
 
   lines.push('  /* ── space ────────────────────────────────────────────────────── */')
   for (const [k, v] of Object.entries(SPACE)) lines.push(`  --md-space-${k}: ${v};`)

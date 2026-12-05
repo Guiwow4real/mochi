@@ -176,7 +176,7 @@ svg.icon {
   letter-spacing: 0.02em;
   color: var(--text-4);
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--line);
   background: var(--bg);
   white-space: nowrap;
@@ -206,7 +206,7 @@ svg.icon {
   margin-left: auto;
   width: 18px;
   height: 18px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -354,7 +354,7 @@ svg.icon {
   line-height: 12px;
   padding: 0 3px;
   border: 1px solid var(--line-mid);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   color: var(--text-4);
 }
 
@@ -584,7 +584,7 @@ svg.icon {
   gap: 6px;
   height: 1.25rem;
   padding: 0 7px;
-  border-radius: 20px;
+  border-radius: var(--r-full);
   border: 1px solid var(--accent-line);
   background: var(--accent-bg);
   color: var(--accent-2);
@@ -690,7 +690,7 @@ svg.icon {
   height: 26px;
   padding: 0 10px 0 8px;
   border: 1px solid var(--line-mid);
-  border-radius: 13px;
+  border-radius: var(--r-full);
   background: var(--surface-2);
   box-shadow: var(--shadow-pop);
   font-size: 11px;
