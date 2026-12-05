@@ -498,7 +498,17 @@ pub fn session_tail(
             canonical,
             CachedTail { modified_ms: modified, size, events: events.clone() },
         );
-        map.retain(|_, entry| entry.modified_ms > 0);
+        // each entry can hold ~800 events; without a cap, a long browsing session
+        // accumulates every tail it ever opened — evict the stalest beyond TAIL_CACHE_MAX
+        const TAIL_CACHE_MAX: usize = 64;
+        if map.len() > TAIL_CACHE_MAX {
+            let mut by_age: Vec<_> = map.iter().map(|(k, v)| (k.clone(), v.modified_ms)).collect();
+            by_age.sort_by_key(|(_, modified)| *modified);
+            let excess = map.len() - TAIL_CACHE_MAX;
+            for (key, _) in by_age.into_iter().take(excess) {
+                map.remove(&key);
+            }
+        }
     }
     let skip = events.len().saturating_sub(keep);
     Ok(events[skip..].to_vec())
