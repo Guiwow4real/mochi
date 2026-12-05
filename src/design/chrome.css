@@ -774,3 +774,11 @@ svg.icon {
 .task-row:hover { background: transparent; }
 .task-row .spin { width: 12px; height: 12px; color: var(--accent); flex: none; }
 .task-row .meta { color: var(--text-3); opacity: 1 !important; }
+
+/* elapsed time inside the running pill: the only number the title bar needs */
+.state-count {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

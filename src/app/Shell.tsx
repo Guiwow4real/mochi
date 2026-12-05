@@ -643,6 +643,7 @@ export function Shell(props: { children: ComponentChildren }) {
           project={chrome.project}
           subtitle={chrome.subtitle}
           state={chrome.state}
+          since={chrome.since}
           dirty={chrome.dirty}
           note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
         />

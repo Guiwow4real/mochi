@@ -450,6 +450,8 @@ export function Workspace() {
   const eventsRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const [following, setFollowing] = useState(true)
+  const [runSince, setRunSince] = useState<number | null>(null)
+  const prevStatusRef = useRef<RunState>('idle')
   const [unseen, setUnseen] = useState(0)
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(readOpenRunKeys(memoryKey).map((key) => [key, true])),
@@ -1427,13 +1429,21 @@ export function Workspace() {
   )
 
   useEffect(() => {
+    if (runState === 'running' && prevStatusRef.current !== 'running') setRunSince(Date.now())
+    // approval pauses a run without ending it: the clock keeps counting through the wait
+    if (runState === 'idle' || runState === 'done' || runState === 'error') setRunSince(null)
+    prevStatusRef.current = runState
+  }, [runState])
+
+  useEffect(() => {
     setChrome({
       title: started ? sessionTitle : 'Workspace',
       project: started ? project : undefined,
       subtitle: cwd,
       state: runState,
+      since: runSince ?? undefined,
     })
-  }, [started, sessionTitle, project, cwd, runState])
+  }, [started, sessionTitle, project, cwd, runState, runSince])
 
   const renderTool = (block: Extract<Block, { kind: 'tool' }>) => {
                   const open =

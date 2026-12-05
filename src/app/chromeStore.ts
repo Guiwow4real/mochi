@@ -12,6 +12,8 @@ export type Chrome = {
   project?: string
   subtitle?: string
   state?: RunState
+  /** when the current run started, so the title bar can count */
+  since?: number
   dirty?: boolean
 }
 

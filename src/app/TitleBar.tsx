@@ -29,10 +29,28 @@ export function TitleBar(props: {
   project?: string
   subtitle?: string
   state?: RunState
+  since?: number
   dirty?: boolean
   note?: string
 }) {
   const [maximized, setMaximized] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (props.state !== 'running' || !props.since) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [props.state, props.since])
+
+  const elapsed = (() => {
+    if (props.state !== 'running' || !props.since) return ''
+    const seconds = Math.max(0, Math.round((now - props.since) / 1000))
+    const minutes = Math.floor(seconds / 60)
+    const hours = Math.floor(minutes / 60)
+    const tail = `${String(minutes % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+    return hours > 0 ? `${hours}:${tail}` : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+  })()
 
   // remember the window size: a desktop tool that always opens at the default is annoying
   useEffect(() => {
@@ -101,7 +119,7 @@ export function TitleBar(props: {
     props.state === 'running' ? (
       <span class="state" role="status" aria-live="polite">
         <span class="dot run" style="box-shadow:none" />
-        Running
+        Running{elapsed && <span class="state-count">{elapsed}</span>}
       </span>
     ) : props.state === 'approval' ? (
       <span class="state warn" role="status" aria-live="polite">
