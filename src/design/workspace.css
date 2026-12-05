@@ -1001,6 +1001,24 @@ pre.code .key { color: var(--accent-2); }
   padding: 9px 11px;
   font-size: 0.75rem;
   color: var(--err);
+}
+.ev-error-msg { white-space: pre-wrap; }
+.ev-error-more { margin-top: 6px; }
+.ev-error-more summary {
+  cursor: pointer;
+  font-size: 0.6875rem;
+  color: var(--text-2);
+  opacity: 0.85;
+}
+.ev-error-more pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  color: var(--text-2);
+  font-size: 0.6875rem;
   white-space: pre-wrap;
 }
 

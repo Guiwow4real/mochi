@@ -361,6 +361,22 @@ function EffortMenu(props: {
   )
 }
 
+/** Engine errors arrive as JSON-RPC envelopes; show the sentence, keep the envelope behind details. */
+function errorParts(raw: string): { message: string; detail: string } {
+  try {
+    const parsed = JSON.parse(raw)
+    const candidate =
+      parsed?.message ?? parsed?.error?.message ?? parsed?.data?.message ?? parsed?.data
+    if (typeof candidate === 'string' && candidate.trim()) {
+      const detail = JSON.stringify(parsed, null, 2)
+      return { message: candidate.trim(), detail: detail === JSON.stringify(candidate) ? '' : detail }
+    }
+  } catch {
+    /* not JSON — the text is already the message */
+  }
+  return { message: raw, detail: '' }
+}
+
 /** One verb per tool, so a row reads like a sentence instead of a protocol dump. */
 const TOOL_VERB: Record<string, string> = {
   read: 'Read',
@@ -1639,13 +1655,22 @@ export function Workspace() {
                   )
                 }
                 if (block.kind === 'error') {
+                  const { message, detail } = errorParts(block.text)
                   return (
                     <div key={block.id} class="ev">
                       <div class="ev-gut">
                         <Icon name="alert" size={14} />
                       </div>
                       <div class="ev-body">
-                        <div class="ev-error">{block.text}</div>
+                        <div class="ev-error">
+                          <div class="ev-error-msg">{message}</div>
+                          {detail && (
+                            <details class="ev-error-more">
+                              <summary>details</summary>
+                              <pre>{detail}</pre>
+                            </details>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )
