@@ -230,7 +230,7 @@ export function WindowedRows(props: {
 /* ------------------------------------------------------------------ */
 export function CommandPalette(props: {
   open: boolean
-  items: Array<{ id: string; label: string; group: string }>
+  items: Array<{ id: string; label: string; group: string; hint?: string }>
   onPick: (id: string) => void
   onClose: () => void
   /** What the list says when nothing matches; the fixture teaches prompts, the shell navigates. */
@@ -277,16 +277,20 @@ export function CommandPalette(props: {
       />
       <ul id="palette-list" role="listbox" class="palette-list">
         {visible.map((item, i) => (
-          <li
-            key={item.id}
-            id={`pm-${item.id}`}
-            role="option"
-            aria-selected={i === active}
-            class={`palette-item${i === active ? ' active' : ''}`}
-            onMouseDown={(e) => { e.preventDefault(); props.onPick(item.id) }}
-          >
-            <span>{item.label}</span>
-            <span class="palette-group">{item.group}</span>
+          <li key={item.id} role="presentation">
+            {(i === 0 || visible[i - 1].group !== item.group) && (
+              <div class="palette-section" role="presentation">{item.group}</div>
+            )}
+            <div
+              id={`pm-${item.id}`}
+              role="option"
+              aria-selected={i === active}
+              class={`palette-item${i === active ? ' active' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); props.onPick(item.id) }}
+            >
+              <span>{item.label}</span>
+              {item.hint && <span class="palette-hint">{item.hint}</span>}
+            </div>
           </li>
         ))}
         {visible.length === 0 && (

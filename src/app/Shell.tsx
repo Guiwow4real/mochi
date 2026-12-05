@@ -247,9 +247,9 @@ export function Shell(props: { children: ComponentChildren }) {
 
   const paletteItems = useMemo(
     () => [
-      { id: 'new-session', label: 'New session', group: 'Action' },
-      { id: 'settings', label: 'Settings', group: 'Action' },
-      { id: 'reindex', label: 'Rescan sessions', group: 'Action' },
+      { id: 'new-session', label: 'New session', group: 'Action', hint: 'Ctrl N' },
+      { id: 'settings', label: 'Settings', group: 'Action', hint: '' },
+      { id: 'reindex', label: 'Rescan sessions', group: 'Action', hint: '' },
       ...rows.map((row) => ({
         id: `session:${row.path}`,
         label: sessionLabel(row),
