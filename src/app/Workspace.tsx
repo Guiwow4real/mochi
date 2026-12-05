@@ -1848,7 +1848,7 @@ export function Workspace() {
             return (
               <a class="qbtn continue" href={last.href} title={last.href}>
                 <Icon name="arrright" size={12} />
-                Continue · {last.label}
+                <span class="name">Continue · {last.label}</span>
               </a>
             )
           })()}
@@ -1864,7 +1864,7 @@ export function Workspace() {
                   onClick={() => row.cwd && setCwd(row.cwd)}
                 >
                   <span class="dot ok" />
-                  <span>{sessionLabel(row)}</span>
+                  <span class="name">{sessionLabel(row)}</span>
                   <span class="when">
                     {projectName(row)} · {agoText(row.modifiedMs)}
                   </span>

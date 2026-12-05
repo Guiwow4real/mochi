@@ -301,7 +301,13 @@
 .qbtn:hover { background: var(--surface); border-color: var(--line-mid); color: var(--text); }
 .qbtn .icon { color: var(--text-3); }
 .qbtn:hover .icon { color: var(--accent); }
-.qbtn.continue { margin-top: 16px; }
+.qbtn.continue { margin-top: 16px; max-width: 100%; }
+.qbtn.continue .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* one family across the chrome: mono is reserved for code and paths */
 .dock-strip .mono,
@@ -343,8 +349,16 @@
   text-align: left;
 }
 .recent-row:hover { background: var(--surface-2); color: var(--text); }
+.recent-row .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .recent-row .when {
-  margin-left: auto;
+  flex: none;
+  margin-left: 12px;
   font-family: var(--font-mono);
   font-size: 0.625rem;
   color: var(--text-4);
