@@ -523,6 +523,12 @@
 
 .said { font-size: 0.875rem; line-height: 1.68; color: var(--text); white-space: pre-wrap; }
 .show-more { margin-top: 6px; color: var(--text-3); }
+.ev-kicker .show-more {
+  margin-top: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
 .said p { margin: 0 0 10px; }
 .said p:last-child { margin-bottom: 0; }
 
