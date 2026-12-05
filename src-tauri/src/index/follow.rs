@@ -229,6 +229,35 @@ mod tests {
         assert_eq!(events[0].text, "streamed");
     }
 
+    /// set_target refuses paths outside the sessions root and accepts files inside;
+    /// clearing with None always succeeds. This is the gate the renderer talks to.
+    #[test]
+    fn target_gate_refuses_outside_root() {
+        let dir = std::env::temp_dir().join("mochi-follow-gate-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let inside = dir.join("in.jsonl");
+        std::fs::write(&inside, b"").unwrap();
+        let root = dir.clone();
+        let target = new_target();
+
+        set_target(&root, &target, inside.to_str()).unwrap();
+        let guard = target.lock().unwrap();
+        assert!(guard.is_some(), "a path inside the root is accepted");
+        let (canonical, requested) = guard.clone().unwrap();
+        drop(guard);
+        assert_eq!(requested, inside.to_str().unwrap().to_string());
+        assert!(canonical.ends_with("in.jsonl"));
+
+        set_target(&root, &target, None).unwrap();
+        assert!(target.lock().unwrap().is_none(), "None clears the target");
+
+        let outside = std::env::temp_dir().join("mochi-follow-outside.jsonl");
+        std::fs::write(&outside, b"").unwrap();
+        let result = set_target(&root, &target, outside.to_str());
+        assert!(result.is_err(), "a path outside the root is refused");
+        assert!(target.lock().unwrap().is_none(), "the refusal leaves no target");
+    }
+
     #[test]
     fn a_rewritten_file_reports_reset() {
         let path = temp_session("rewrite.jsonl");
