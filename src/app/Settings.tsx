@@ -81,6 +81,9 @@ export function Settings() {
     applyTokens(buildPalette())
   }
 
+  // YOLO is a two-click switch: arm, then confirm within 4s — no accidental full-auto
+  const [armed, setArmed] = useState(false)
+
   const chooseApproval = (mode: string) => {
     setApproval(mode)
     writeSetting('approval', mode)
@@ -156,11 +159,21 @@ export function Settings() {
                 ask first
               </button>
               <button
-                class={approval === 'yolo' ? 'on' : ''}
+                class={`yolo${armed ? ' armed' : ''}${approval === 'yolo' ? ' on' : ''}`}
                 aria-pressed={approval === 'yolo'}
-                onClick={() => chooseApproval('yolo')}
+                title={approval === 'yolo' ? 'Every action runs without asking' : 'Click once to arm, again to confirm'}
+                onClick={() => {
+                  if (approval === 'yolo') return chooseApproval('always-ask')
+                  if (armed) {
+                    setArmed(false)
+                    chooseApproval('yolo')
+                  } else {
+                    setArmed(true)
+                    window.setTimeout(() => setArmed(false), 4000)
+                  }
+                }}
               >
-                YOLO
+                {armed ? 'sure?' : 'YOLO'}
               </button>
             </div>
           </div>
