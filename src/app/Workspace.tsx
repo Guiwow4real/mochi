@@ -404,6 +404,24 @@ function currentTarget(): { session: string | null; project: string | null } {
   return { session: params.get('session'), project: params.get('project') }
 }
 
+/** Everything a block shows, flattened for the in-thread search. */
+function blockText(block: Block): string {
+  switch (block.kind) {
+    case 'user':
+    case 'assistant':
+    case 'footer':
+      return block.text
+    case 'tool':
+      return `${block.name} ${block.title}`
+    case 'permission':
+      return `${block.title} ${block.command ?? ''}`
+    case 'error':
+      return block.text
+    default:
+      return ''
+  }
+}
+
 export function Workspace() {
   const [status, setStatus] = useState<Status>('idle')
   const [approval, setApproval] = useState<'always-ask' | 'yolo'>(
@@ -1277,6 +1295,27 @@ export function Workspace() {
   const hidden = Math.max(0, blocks.length - windowSize)
   const shown = hidden > 0 ? blocks.slice(hidden) : blocks
 
+  // in-thread search: Ctrl F narrows the timeline to matching blocks; Esc or × clears
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const findInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setFindOpen(true)
+        requestAnimationFrame(() => findInputRef.current?.focus())
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const findMatches = useMemo(() => {
+    if (!findQuery.trim()) return null
+    const needle = findQuery.toLowerCase()
+    return shown.filter((block) => blockText(block).toLowerCase().includes(needle)).length
+  }, [shown, findQuery])
+
   // three or more identical tool calls in a row read as one action, not as three rows
   const toolRuns = useMemo(() => {
     const byIndex = new Map<number, { id: string; name: string; length: number; start: number }>()
@@ -1528,11 +1567,11 @@ export function Workspace() {
     })
   }, [started, sessionTitle, project, cwd, runState, runSince, stopping, pendingCount])
 
-  const renderTool = (block: Extract<Block, { kind: 'tool' }>) => {
+  const renderTool = (block: Extract<Block, { kind: 'tool' }>, dimmed: boolean) => {
                   const open =
                     openTools[toolKey(block)] ?? (block.status === 'failed' || block.status === 'in_progress')
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         <Icon name="terminal" size={14} />
                       </div>
@@ -1703,11 +1742,12 @@ export function Workspace() {
                 </div>
               )}
               {shown.map((block, index) => {
+                const dimmed = findMatches !== null && !blockText(block).toLowerCase().includes(findQuery.trim().toLowerCase())
                 const run = toolRuns.get(index)
                 const runFirst = run && index === run.start ? (block as Extract<Block, { kind: 'tool' }>) : null
                 if (run && !openRuns[run.id] && index !== run.start) return null
                 const runHeader = run && index === run.start && (
-                  <div key={`${run.id}-head`} class="ev">
+                  <div key={`${run.id}-head`} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                     <div class="ev-gut">
                       <Icon name="terminal" size={14} />
                     </div>
@@ -1746,7 +1786,7 @@ export function Workspace() {
                 if (run && !openRuns[run.id] && index === run.start) return runHeader
                 if (block.kind === 'user') {
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         <Icon name="arrright" size={14} />
                       </div>
@@ -1761,7 +1801,7 @@ export function Workspace() {
                 }
                 if (block.kind === 'assistant') {
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         <Icon name="spark" size={14} />
                       </div>
@@ -1791,7 +1831,7 @@ export function Workspace() {
                 if (block.kind === 'thought') {
                   const live = index === shown.length - 1 && (status === 'running' || status === 'starting')
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         {live ? (
                           <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
@@ -1814,15 +1854,15 @@ export function Workspace() {
                   return runHeader ? (
                     <>
                       {runHeader}
-                      {renderTool(block)}
+                      {renderTool(block, dimmed)}
                     </>
                   ) : (
-                    renderTool(block)
+                    renderTool(block, dimmed)
                   )
                 }
                 if (block.kind === 'permission') {
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         <Icon name="hand" size={14} />
                       </div>
@@ -1867,7 +1907,7 @@ export function Workspace() {
                 if (block.kind === 'error') {
                   const { message, detail } = errorParts(block.text)
                   return (
-                    <div key={block.id} class="ev">
+                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         <Icon name="alert" size={14} />
                       </div>
@@ -1900,7 +1940,7 @@ export function Workspace() {
                   )
                 }
                 return (
-                  <div key={block.id} class="ev">
+                  <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                     <div class="ev-gut">
                       <Icon name="check" size={14} />
                     </div>
@@ -1935,6 +1975,43 @@ export function Workspace() {
             )}
           </div>
 
+          {findOpen && (
+            <div class="findbar" role="search">
+              <Icon name="search" size={12} />
+              <input
+                ref={findInputRef}
+                type="search"
+                value={findQuery}
+                placeholder="Find in this thread"
+                aria-label="Find in thread"
+                onInput={(event) => setFindQuery((event.currentTarget as HTMLInputElement).value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setFindOpen(false)
+                    setFindQuery('')
+                    inputRef.current?.focus()
+                  }
+                }}
+              />
+              {findMatches !== null && (
+                <span class="find-count">
+                  {findMatches} match{findMatches === 1 ? '' : 'es'}
+                </span>
+              )}
+              <button
+                class="find-close"
+                aria-label="Close find"
+                title="Close (Esc)"
+                onClick={() => {
+                  setFindOpen(false)
+                  setFindQuery('')
+                  inputRef.current?.focus()
+                }}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </div>
+          )}
           <div class="dock">
             <div class="dock-inner">{composer(true)}</div>
           </div>

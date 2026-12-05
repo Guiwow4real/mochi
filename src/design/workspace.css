@@ -1348,3 +1348,34 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-line) 35%, transparent); }
   100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
 }
+
+/* in-thread find: a slim bar that narrows the timeline instead of scrolling it */
+.findbar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.findbar input {
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 0.82rem;
+  outline: none;
+}
+.find-count { font-size: 0.72rem; color: var(--text-3); white-space: nowrap; }
+.find-close {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 0.15rem;
+  display: flex;
+  border-radius: 5px;
+}
+.find-close:hover { color: var(--text-1); background: var(--surface-2); }
+.ev-dim { opacity: 0.22; transition: opacity 140ms var(--ease-out); }
