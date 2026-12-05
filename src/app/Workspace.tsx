@@ -1528,7 +1528,6 @@ export function Workspace() {
   }
 
   const busy = status === 'running' || status === 'starting'
-  const attached = attachedPath !== null && attachedPath === targetRow?.path
   pendingPermissionIdRef.current =
     blocks.find((block) => block.kind === 'permission' && !block.answered)?.id ?? null
   const pendingCount = blocks.filter(

@@ -68,14 +68,6 @@ export function Settings() {
     return () => query.removeEventListener('change', apply)
   }, [theme])
 
-  // leaving the page must not leave the YOLO countdown ticking on a dead component
-  useEffect(
-    () => () => {
-      if (armTimer.current !== null) window.clearInterval(armTimer.current)
-    },
-    [],
-  )
-
   const chooseTheme = (mode: ThemeMode) => {
     setTheme(mode)
     writeSetting('theme', mode)
