@@ -18,6 +18,8 @@ export type Chrome = {
   stopping?: boolean
   /** number of unanswered permission requests in the visible session */
   pending?: number
+  /** the tool the CLI is currently running (mochi-bridge), shown in the running pill */
+  tool?: string
   dirty?: boolean
 }
 

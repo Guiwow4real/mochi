@@ -32,6 +32,7 @@ export function TitleBar(props: {
   since?: number
   stopping?: boolean
   pending?: number
+  tool?: string
   dirty?: boolean
   note?: string
 }) {
@@ -126,7 +127,7 @@ export function TitleBar(props: {
         onClick={() => window.dispatchEvent(new CustomEvent('mochi:stop'))}
       >
         <span class="dot run" style="box-shadow:none" />
-        {props.stopping ? 'Stopping…' : 'Running'}
+        {props.stopping ? 'Stopping…' : props.tool ? `Running · ${props.tool}` : 'Running'}
         {!props.stopping && elapsed && <span class="state-count">{elapsed}</span>}
       </button>
     ) : props.state === 'approval' ? (

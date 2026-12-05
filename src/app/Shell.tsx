@@ -723,6 +723,7 @@ export function Shell(props: { children: ComponentChildren }) {
           since={chrome.since}
           stopping={chrome.stopping}
           pending={chrome.pending}
+          tool={chrome.tool}
           dirty={chrome.dirty}
           note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
         />

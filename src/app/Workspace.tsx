@@ -424,6 +424,7 @@ function blockText(block: Block): string {
 
 export function Workspace() {
   const [status, setStatus] = useState<Status>('idle')
+  const [tool, setTool] = useState<string | undefined>(undefined)
   const [approval, setApproval] = useState<'always-ask' | 'yolo'>(
     () => (readSetting('approval') === 'yolo' ? 'yolo' : 'always-ask'),
   )
@@ -848,8 +849,16 @@ export function Workspace() {
     if (!event.text) return list
     if (event.kind === 'state') {
       // mochi-bridge entries: the CLI's turn state, shown in the pill rather than the timeline
-      if (event.text.endsWith(' started')) setStatus('running')
-      else if (event.text.endsWith(' finished')) setStatus('ready')
+      if (event.text.startsWith('tool ')) {
+        setTool(event.text.slice(5))
+        setStatus('running')
+      } else if (event.text.endsWith(' started')) {
+        setTool(undefined)
+        setStatus('running')
+      } else if (event.text.endsWith(' finished')) {
+        setTool(undefined)
+        setStatus('ready')
+      }
       return list
     }
     const kind =
@@ -1588,8 +1597,9 @@ export function Workspace() {
       since: runSince ?? undefined,
       stopping,
       pending: pendingCount,
+      tool: status === 'running' ? tool : undefined,
     })
-  }, [started, sessionTitle, project, cwd, runState, runSince, stopping, pendingCount])
+  }, [started, sessionTitle, project, cwd, runState, runSince, stopping, pendingCount, tool, status])
 
   const renderTool = (block: Extract<Block, { kind: 'tool' }>, dimmed: boolean) => {
                   const open =

@@ -386,6 +386,13 @@ export async function runChecks(): Promise<CheckResult[]> {
     expect('s8.pill.hint', 'The pill exposes a tooltip verb', !!stateBtn?.getAttribute('title'), stateBtn?.getAttribute('title') ?? '', 'non-empty')
     const count = stateBtn?.querySelector('.state-count')?.textContent ?? ''
     expect('s8.pill.clock', 'The running pill counts the elapsed time', /^\d+:\d\d$/.test(count), count, 'm:ss')
+    // the running pill names the tool the CLI is executing (mochi-bridge)
+    setChrome({ title: 'Pills probe', state: 'running', since: Date.now() - 65_000, tool: 'bash' })
+    await wait(80)
+    const toolBtn = find('button.state', titlebar)
+    const toolCopy = toolBtn?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+    expect('s8.pill.tool', 'The running pill names the current tool', toolCopy.includes('Running · bash'), toolCopy.slice(0, 24), 'Running · bash')
+    setChrome({ tool: undefined })
     // the three states swap in place; prove the approval variant answers too
     setChrome({ title: 'Pills probe', state: 'approval' })
     await wait(80)

@@ -350,7 +350,10 @@ pub fn events_from_line(line: &str) -> Vec<SessionEvent> {
                 let text = match state {
                     "thinking" => format!("turn {turn} started"),
                     "idle" => format!("turn {turn} finished"),
-                    "tool" => "running a tool".to_string(),
+                    "tool" => {
+                        let name = data.get("tool").and_then(|v| v.as_str()).unwrap_or("tool");
+                        format!("tool {name}")
+                    }
                     other => format!("{other}"),
                 };
                 return vec![SessionEvent { kind: "state".to_string(), text }];
@@ -582,6 +585,20 @@ mod tests {
         let events = events_from_line(line);
         assert_eq!(events[0].kind, "state");
         assert_eq!(events[0].text, "turn 3 finished");
+    }
+
+    #[test]
+    fn bridge_tool_entries_carry_the_tool_name() {
+        let line = r#"{"type":"custom","customType":"mochi-bridge-state","data":{"v":1,"state":"tool","turn":2,"tool":"bash","at":1796446610000},"id":"t1","parentId":"p1","timestamp":"2026-12-05T04:56:50.000Z"}"#;
+        let events = events_from_line(line);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "state");
+        assert_eq!(events[0].text, "tool bash");
+
+        // a tool state without a name degrades to the generic form
+        let line = r#"{"type":"custom","customType":"mochi-bridge-state","data":{"v":1,"state":"tool","turn":2,"at":1796446610000},"id":"t2","parentId":"p1","timestamp":"2026-12-05T04:56:50.000Z"}"#;
+        let events = events_from_line(line);
+        assert_eq!(events[0].text, "tool tool");
     }
 
     #[test]
