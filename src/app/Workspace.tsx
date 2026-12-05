@@ -1813,6 +1813,13 @@ export function Workspace() {
                           <div class="approve-hd">
                             <Icon name="hand" size={14} />
                             {block.title}
+                            {!block.answered && pendingCount > 1 && (
+                              <span class="approve-idx">
+                                {pendingPermissionIdRef.current === block.id
+                                  ? `first of ${pendingCount}`
+                                  : `+${pendingCount} more waiting`}
+                              </span>
+                            )}
                           </div>
                           {block.command && <div class="approve-cmd">{block.command}</div>}
                           {block.answered ? (

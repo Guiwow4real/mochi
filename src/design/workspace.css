@@ -1331,3 +1331,10 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .ev-error-copy:hover { opacity: 1; color: var(--text-1); }
 .ev-error-copy:active { transform: translateY(0.5px); }
+
+/* when several approvals queue up, each card says where it sits in the line */
+.approve-idx {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
