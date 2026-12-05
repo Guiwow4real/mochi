@@ -1301,6 +1301,9 @@ export function Workspace() {
   const attached = attachedPath !== null && attachedPath === targetRow?.path
   pendingPermissionIdRef.current =
     blocks.find((block) => block.kind === 'permission' && !block.answered)?.id ?? null
+  const pendingCount = blocks.filter(
+    (block) => block.kind === 'permission' && !block.answered,
+  ).length
 
   const pendingPermission = blocks.find(
     (block): block is Extract<Block, { kind: 'permission' }> =>
@@ -1502,8 +1505,9 @@ export function Workspace() {
       state: runState,
       since: runSince ?? undefined,
       stopping,
+      pending: pendingCount,
     })
-  }, [started, sessionTitle, project, cwd, runState, runSince, stopping])
+  }, [started, sessionTitle, project, cwd, runState, runSince, stopping, pendingCount])
 
   const renderTool = (block: Extract<Block, { kind: 'tool' }>) => {
                   const open =

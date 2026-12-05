@@ -16,6 +16,8 @@ export type Chrome = {
   since?: number
   /** the stop was requested and the engine has not confirmed it yet */
   stopping?: boolean
+  /** number of unanswered permission requests in the visible session */
+  pending?: number
   dirty?: boolean
 }
 
