@@ -1628,16 +1628,20 @@ export function Workspace() {
                         <Icon name="hand" size={14} />
                       </div>
                       <div class="ev-body">
-                        <div class="approve">
+                        <div class={`approve${block.answered ? ' done' : ''}`}>
                           <div class="approve-hd">
                             <Icon name="hand" size={14} />
                             {block.title}
                           </div>
                           {block.command && <div class="approve-cmd">{block.command}</div>}
                           {block.answered ? (
-                            <div class="answered">answered · {block.answered}</div>
+                            <div class="answered">
+                              <Icon name="check" size={12} />
+                              {block.options.find((option) => option.optionId === block.answered)?.name ??
+                                block.answered}
+                            </div>
                           ) : (
-                            <div class="approve-btns">
+                            <div class="approve-btns" role="group" aria-label={block.title}>
                               {block.options.map((option, i) => (
                                 <button
                                   key={option.optionId}

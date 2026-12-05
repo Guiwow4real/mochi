@@ -775,10 +775,18 @@ pre.code .key { color: var(--accent-2); }
 }
 .approve-btns { display: flex; gap: 6px; flex-wrap: wrap; }
 .approve .answered {
-  font-family: var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.6875rem;
-  color: var(--accent-2);
+  color: var(--text-2);
 }
+
+/* answered approvals stay in the transcript as a record, not as a call to action */
+.approve.done { border-color: var(--line-mid); background: var(--surface-2); }
+.approve.done .approve-hd { color: var(--text-3); }
+.approve.done .approve-hd .icon { color: var(--text-4); }
+.approve.done .approve-cmd { color: var(--text-2); }
 
 .b {
   height: 1.75rem;
