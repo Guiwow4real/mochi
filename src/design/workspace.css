@@ -36,7 +36,7 @@
   letter-spacing: -0.022em;
   line-height: 1.25;
   color: var(--text);
-  margin: 0 0 22px;
+  margin: 0 0 24px;
 }
 .hero em { font-style: normal; color: var(--accent-2); }
 
@@ -279,7 +279,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .qbtn {
@@ -301,7 +301,7 @@
 .qbtn:hover { background: var(--surface); border-color: var(--line-mid); color: var(--text); }
 .qbtn .icon { color: var(--text-3); }
 .qbtn:hover .icon { color: var(--accent); }
-.qbtn.continue { margin-top: 14px; }
+.qbtn.continue { margin-top: 16px; }
 
 /* one family across the chrome: mono is reserved for code and paths */
 .dock-strip .mono,
@@ -312,7 +312,7 @@
 
 /* ── recent strip ────────────────────────────────────────────────────────── */
 .recent {
-  margin-top: 34px;
+  margin-top: 32px;
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
