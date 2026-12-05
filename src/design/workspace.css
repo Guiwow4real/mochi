@@ -672,6 +672,16 @@
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   color: var(--text-4);
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-run .tool-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-2);
 }
 .tool-run .st {
   margin-left: auto;

@@ -1588,6 +1588,7 @@ export function Workspace() {
               )}
               {shown.map((block, index) => {
                 const run = toolRuns.get(index)
+                const runFirst = run && index === run.start ? (block as Extract<Block, { kind: 'tool' }>) : null
                 if (run && !openRuns[run.id] && index !== run.start) return null
                 const runHeader = run && index === run.start && (
                   <div key={`${run.id}-head`} class="ev">
@@ -1604,7 +1605,11 @@ export function Workspace() {
                       >
                         <Icon name={openRuns[run.id] ? 'chevdown' : 'chevright'} size={12} />
                         <span class="tool-name">{TOOL_VERB[run.name] ?? run.name}</span>
-                        <span class="tool-arg">×{run.length}</span>
+                        <span class="tool-arg">
+                          {runFirst?.title.replace(new RegExp(`^${runFirst.name}\\s*:\\s*`, 'i'), '').trim() ||
+                            runFirst?.name}
+                        </span>
+                        <span class="tool-count">×{run.length}</span>
                         <span class="st">
                           <Icon name="check" size={12} />
                           <span class="ok">done</span>
