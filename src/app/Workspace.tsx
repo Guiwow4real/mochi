@@ -431,6 +431,8 @@ export function Workspace() {
   const eventsRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const [following, setFollowing] = useState(true)
+  const [unseen, setUnseen] = useState(0)
+  const seenLenRef = useRef<number | null>(null)
   const pullRef = useRef(0)
   const releaseRef = useRef<number | null>(null)
   // Rubber band at the timeline edges: past the last event (or above the first) the content
@@ -1023,11 +1025,23 @@ export function Workspace() {
       const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
       stickRef.current = near
       setFollowing(near)
+      if (near) setUnseen(0)
       writeScroll(memoryKey, el.scrollTop)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
   }, [memoryKey])
+
+  // events that arrived while the reader was somewhere else; cleared the moment they follow again
+  useEffect(() => {
+    const previous = seenLenRef.current
+    seenLenRef.current = blocks.length
+    if (previous === null) return // the first paint is the session, not a backlog
+    const grew = blocks.length - previous
+    if (grew <= 0) return
+    if (following) setUnseen(0)
+    else setUnseen((count) => count + grew)
+  }, [blocks.length, following])
 
   // follow the stream: the container scrolls, not the page, and only when already at the end
   useEffect(() => {
@@ -1657,10 +1671,11 @@ export function Workspace() {
                   element?.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
                   stickRef.current = true
                   setFollowing(true)
+                  setUnseen(0)
                 }}
               >
                 <Icon name="chevdown" size={12} />
-                Jump to latest
+                {unseen > 0 ? `${unseen} new` : 'Jump to latest'}
               </button>
             )}
           </div>
