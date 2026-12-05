@@ -538,11 +538,7 @@ export function Shell(props: { children: ComponentChildren }) {
                                       },
                                     },
                                     ...same.map((group) => ({
-                                      label: sessionLabel(group.row) === sessionLabel(row)
-                                        ? group.row.modifiedMs
-                                          ? `Other: ${relativeTime(group.row.modifiedMs)}`
-                                          : 'Other copy'
-                                        : group.row.path,
+                                      label: `Other copy · ${relativeTime(group.row.modifiedMs)}`,
                                       icon: 'file' as const,
                                       run: () => {
                                         location.hash = `#/?session=${encodeURIComponent(group.row.path)}`
