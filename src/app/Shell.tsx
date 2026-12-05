@@ -260,13 +260,22 @@ export function Shell(props: { children: ComponentChildren }) {
       { id: 'new-session', label: 'New session', group: 'Action', hint: 'Ctrl N' },
       { id: 'settings', label: 'Settings', group: 'Action', hint: '' },
       { id: 'reindex', label: 'Rescan sessions', group: 'Action', hint: '' },
+      ...(chrome.state === 'running' || chrome.state === 'approval'
+        ? [{ id: 'stop-run', label: 'Stop the run', group: 'Action', hint: '' }]
+        : []),
+      ...(chrome.state === 'approval'
+        ? [{ id: 'show-approval', label: 'Show approval request', group: 'Action', hint: '' }]
+        : []),
+      ...(chrome.state === 'error'
+        ? [{ id: 'retry-run', label: 'Retry last prompt', group: 'Action', hint: '' }]
+        : []),
       ...rows.map((row) => ({
         id: `session:${row.path}`,
         label: sessionLabel(row),
         group: 'Session',
       })),
     ],
-    [rows],
+    [rows, chrome.state],
   )
 
   const pickPalette = (id: string) => {
@@ -281,6 +290,9 @@ export function Shell(props: { children: ComponentChildren }) {
       void ensureIndex(true)
       return
     }
+    if (id === 'stop-run') return window.dispatchEvent(new CustomEvent('mochi:stop'))
+    if (id === 'show-approval') return window.dispatchEvent(new CustomEvent('mochi:approval'))
+    if (id === 'retry-run') return window.dispatchEvent(new CustomEvent('mochi:retry'))
     if (id.startsWith('session:')) {
       location.hash = `#/?session=${encodeURIComponent(id.slice('session:'.length))}`
     }
