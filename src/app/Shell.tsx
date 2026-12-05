@@ -4,7 +4,7 @@ import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import { Icon, IconSprite } from './icons'
 import { CommandPalette } from './controls'
 import { TitleBar } from './TitleBar'
-import { dayGroups, relativeTime, sessionLabel } from './sessionMeta'
+import { chainRoot, dayGroups, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, invalidate, useSessionStore } from './sessionStore'
 import { readCollapsed, readPinned, writeCollapsed, writePinned } from './memory'
 import { useChrome } from './chromeStore'
@@ -111,23 +111,9 @@ export function Shell(props: { children: ComponentChildren }) {
     const groups = new Map<string, { row: (typeof rows)[number]; copies: number }>()
     const order: string[] = []
     const byPath = new Map(rows.map((row) => [row.path, row] as const))
-    // Follow parentSession links up to the conversation's oldest file and key by it:
-    // every file of one resumed conversation collapses onto the same group. A link is
-    // either an absolute path or a bare session id; missing targets (older files
-    // outside this page) leave the row keyed by itself.
-    const rootOf = (row: (typeof rows)[number]): string => {
-      let current = row
-      for (let guard = 0; current.parentSession && guard < 32; guard++) {
-        const link = current.parentSession
-        const parent = byPath.get(link) ?? [...byPath.values()].find((candidate) => candidate.sessionId === link)
-        if (!parent) break
-        current = parent
-      }
-      return current.path
-    }
     for (const row of rows) {
       const label = sessionLabel(row)
-      const key = label === 'Untitled' ? `untitled:${row.path}` : `chain:${rootOf(row)}`
+      const key = label === 'Untitled' ? `untitled:${row.path}` : `chain:${chainRoot(row, byPath)}`
       const existing = groups.get(key)
       if (existing) {
         existing.copies += 1

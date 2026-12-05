@@ -27,6 +27,22 @@ export function continuesRow(row: Row, other: Row): boolean {
   return link === other.path || link.endsWith(other.path.replace(/\\/g, '/').split('/').pop() ?? '␀') || link === other.sessionId
 }
 
+/**
+ * Follows parentSession links up to the conversation's oldest file. A link is an
+ * absolute path or a bare session id; a missing target (the older file is not among
+ * the rows) ends the walk where it is.
+ */
+export function chainRoot(row: Row, byPath: Map<string, Row>): string {
+  let current = row
+  for (let guard = 0; current.parentSession && guard < 32; guard++) {
+    const link = current.parentSession
+    const parent = byPath.get(link) ?? [...byPath.values()].find((candidate) => candidate.sessionId === link)
+    if (!parent) break
+    current = parent
+  }
+  return current.path
+}
+
 export type ScanReport = {
   root: string
   rows: Row[]

@@ -570,6 +570,49 @@ pub fn session_detail(root: &Path, path: &str) -> Result<SessionDetail, String> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn bridge_state_entries_map_to_state_events() {
+        let line = r#"{"type":"custom","customType":"mochi-bridge-state","data":{"v":1,"state":"thinking","turn":3,"at":1796446602284},"id":"99555858","parentId":"1887f500","timestamp":"2026-12-05T04:56:42.284Z"}"#;
+        let events = events_from_line(line);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "state");
+        assert_eq!(events[0].text, "turn 3 started");
+
+        let line = r#"{"type":"custom","customType":"mochi-bridge-state","data":{"v":1,"state":"idle","turn":3,"at":1796446608465},"id":"ef77cf2c","parentId":"b87324ac","timestamp":"2026-12-05T04:56:48.465Z"}"#;
+        let events = events_from_line(line);
+        assert_eq!(events[0].kind, "state");
+        assert_eq!(events[0].text, "turn 3 finished");
+    }
+
+    #[test]
+    fn unrelated_custom_entries_yield_nothing() {
+        let line = r#"{"type":"custom","customType":"i-have-adhd-state","data":{"enabled":true},"id":"x","parentId":"y"}"#;
+        assert!(events_from_line(line).is_empty());
+    }
+
+    #[test]
+    fn read_head_captures_parent_session() {
+        let dir = std::env::temp_dir().join("mochi-scan-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chained.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"type":"title","v":1,"title":"Chain child","source":"user"}"#, "\n",
+                r#"{"type":"session","id":"child-id","timestamp":"2026-12-05T00:00:00Z","parentSession":"C:\\Users\\x\\parent.jsonl","continuationOf":"parent-id","version":1,"cwd":"D:/"}"#, "\n",
+            ),
+        )
+        .unwrap();
+        let head = read_head(&path);
+        assert_eq!(head.session_id.as_deref(), Some("child-id"));
+        assert_eq!(
+            head.parent_session.as_deref(),
+            Some("C:\\Users\\x\\parent.jsonl")
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+
     fn sessions_root() -> Option<PathBuf> {
         let home = std::env::var("USERPROFILE")
             .or_else(|_| std::env::var("HOME"))
