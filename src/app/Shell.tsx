@@ -496,13 +496,14 @@ export function Shell(props: { children: ComponentChildren }) {
                                 const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
                                 // siblings share the conversation's chain root, not the
                                 // label: same-title reruns are separate conversations
-                                const thisRoot = chainRoot(row, new Map(all.map((group) => [group.row.path, group.row] as const)))
+                                const byPath = new Map(all.map((group) => [group.row.path, group.row] as const))
+                                const thisRoot = chainRoot(row, byPath)
                                 const same = all
                                   .filter((group) => group.row.path !== row.path)
                                   .filter((group) => {
                                     const label = sessionLabel(group.row)
                                     if (label === 'Untitled') return false
-                                    return chainRoot(group.row, new Map(all.map((other) => [other.row.path, other.row] as const))) === thisRoot
+                                    return chainRoot(group.row, byPath) === thisRoot
                                   })
                                 setMenu({
                                   x: rect.left,
@@ -527,9 +528,11 @@ export function Shell(props: { children: ComponentChildren }) {
                                       label: 'Copy all paths',
                                       icon: 'copy',
                                       run: () => {
-                                        const paths = all
-                                          .filter((group) => sessionLabel(group.row) === sessionLabel(row))
-                                          .map((group) => group.row.path)
+                                        // the same chain the menu lists, never same-title
+                                        // reruns of an unrelated conversation
+                                        const paths = [row, ...same.map((group) => group.row)].map(
+                                          (entry) => entry.path,
+                                        )
                                         void navigator.clipboard.writeText(paths.join('\n'))
                                       },
                                     },
