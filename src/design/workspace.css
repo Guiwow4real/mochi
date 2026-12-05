@@ -1336,7 +1336,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   border-radius: 50%;
   background: var(--accent);
   border: 1px solid var(--bg);
-  box-shadow: 0 0 0 3px var(--accent-bg);
+  box-shadow: 0 0 0 3px var(--accent-bg), 0 0 14px var(--accent-line);
   transition: transform var(--md-motion-micro) var(--ease-out);
 }
 .menu.effort input[type='range']:active::-webkit-slider-thumb {
@@ -1352,7 +1352,23 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   text-transform: lowercase;
   color: var(--text-4);
 }
-.effort-ticks .on { color: var(--accent-2); }
+.effort-ticks button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--md-motion-micro) var(--md-ease-emphasized);
+}
+.effort-ticks button:hover { color: var(--text-2); }
+.effort-ticks .on { color: var(--accent-2); text-shadow: 0 0 10px var(--accent-line); }
+/* the readout pops on every step: keying it re-runs this animation */
+.effort-value { animation: effort-pop 240ms var(--ease-out); }
+@keyframes effort-pop {
+  from { transform: translateY(2px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
 
 /* ── searchable menus ────────────────────────────────────────────────────── */
 .menu-search {

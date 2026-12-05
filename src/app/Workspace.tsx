@@ -341,7 +341,9 @@ function EffortMenu(props: {
         <div class="menu effort" role="dialog" aria-label={props.label}>
           <div class="effort-head">
             <span>{props.label}</span>
-            <span class="effort-value">{props.options[index]?.name ?? props.value}</span>
+            <span class="effort-value" key={index}>
+              {props.options[index]?.name ?? props.value}
+            </span>
           </div>
           <input
             type="range"
@@ -349,6 +351,7 @@ function EffortMenu(props: {
             max={props.options.length - 1}
             step={1}
             value={index}
+            style={`--fill:${props.options.length > 1 ? (index / (props.options.length - 1)) * 100 : 0}%`}
             aria-label={props.label}
             aria-valuetext={props.options[index]?.name ?? props.value}
             onInput={(event) => {
@@ -358,7 +361,13 @@ function EffortMenu(props: {
           />
           <div class="effort-ticks">
             {props.options.map((option, tick) => (
-              <span class={tick === index ? 'on' : ''}>{option.name}</span>
+              <button
+                key={option.value}
+                class={tick === index ? 'on' : ''}
+                onClick={() => props.onPick(option.value)}
+              >
+                {option.name}
+              </button>
             ))}
           </div>
         </div>
