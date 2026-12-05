@@ -170,9 +170,17 @@ function Menu(props: {
     listRef.current?.focus()
   }, [open])
 
+  const needle = query.trim().toLowerCase()
+  const options = needle
+    ? props.options.filter(
+        (option) =>
+          option.name.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle),
+      )
+    : props.options
   const move = (delta: number) => {
     setActive((index) => {
-      const count = props.options.length
+      // clamp against the FILTERED list: a typed query can shrink it below the full set
+      const count = options.length
       if (count === 0) return -1
       const next = index < 0 ? (delta > 0 ? 0 : count - 1) : index + delta
       return Math.max(0, Math.min(count - 1, next))
@@ -195,13 +203,6 @@ function Menu(props: {
     closeMenu()
   }
 
-  const needle = query.trim().toLowerCase()
-  const options = needle
-    ? props.options.filter(
-        (option) =>
-          option.name.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle),
-      )
-    : props.options
   const current = props.options.find((option) => option.value === props.value)
 
   return (
@@ -234,7 +235,7 @@ function Menu(props: {
             if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
             else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1) }
             else if (event.key === 'Home') { event.preventDefault(); setActive(0) }
-            else if (event.key === 'End') { event.preventDefault(); setActive(props.options.length - 1) }
+            else if (event.key === 'End') { event.preventDefault(); setActive(Math.max(0, options.length - 1)) }
             else if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
               const option = options[active]
