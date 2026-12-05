@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { invoke } from '@tauri-apps/api/core'
+import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
@@ -536,12 +537,20 @@ export function Workspace() {
     return undefined
   }, [index.rows, targetRef])
 
-  // default project: the newest session's cwd, so "continue where I left off" is one keystroke
+  // default project: the folder the user picked stays put; otherwise the newest session's
+  // cwd, so "continue where I left off" is one keystroke
   useEffect(() => {
     if (targetRef.cwd) {
       setCwd(targetRef.cwd)
       return
     }
+    const saved = readSetting('cwd')
+    if (saved && !targetRef.session && !targetRef.project) {
+      setCwd(saved)
+      return
+    }
+    // a cwd already chosen this mount (default or pick) is not re-litigated on rescan
+    if (cwd) return
     const last = index.rows.find((row) => row.cwd)
     if (last?.cwd) {
       setCwd(last.cwd)
@@ -553,7 +562,7 @@ export function Workspace() {
         if (paths.configRoot) setCwd(paths.configRoot)
       })
       .catch(() => {})
-  }, [index.rows, targetRef.cwd])
+  }, [index.rows, targetRef.cwd, cwd])
 
   const append = useCallback(
     (block: Block) => {
@@ -1533,10 +1542,31 @@ export function Workspace() {
     <div class="composer">
       {!dock && (
         <div class="cmp-head">
-          <span class="chip" title={cwd}>
+          <button
+            type="button"
+            class="chip"
+            title={`${cwd} — click to change folder`}
+            onClick={async () => {
+              try {
+                const picked = await openFolderDialog({
+                  directory: true,
+                  multiple: false,
+                  title: 'Choose the folder the agent works in',
+                })
+                if (typeof picked === 'string' && picked) {
+                  setCwd(picked)
+                  // a chosen folder is the working folder: keep it for new sessions
+                  writeSetting('cwd', picked)
+                }
+              } catch {
+                /* the picker is a Tauri capability; a browser build simply has none */
+              }
+            }}
+          >
             <Icon name="folder" size={12} />
             <span>{project}</span>
-          </span>
+            <Icon name="chevdown" size={11} />
+          </button>
           <span class="spacer" />
         </div>
       )}
