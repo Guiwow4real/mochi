@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
 import { setChrome } from './chromeStore'
+import { clampUser, clampThought, needsUserClamp, needsThoughtClamp } from './clamp'
 import { agoText, projectName, sessionLabel } from './sessionMeta'
 import { ensureIndex, getSnapshotRows, invalidate, useSessionStore } from './sessionStore'
 import { ConfirmDialog } from './Dialog'
@@ -77,10 +78,6 @@ const MAX_BLOCKS = 600
 /** Rendered per page. Everything stays in memory; only this many blocks reach the DOM. */
 const PAGE_BLOCKS = 80
 const MAX_TEXT = 24_000
-/** A pasted prompt this long is a document, not a message; clamp until asked. */
-const USER_CLAMP = 1_200
-/** Finished reasoning is context, not the payload; live thinking stays open. */
-const THOUGHT_CLAMP = 700
 
 function clampText(text: string): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… truncated` : text
@@ -1831,8 +1828,8 @@ export function Workspace() {
                 )
                 if (run && !openRuns[run.id] && index === run.start) return runHeader
                 if (block.kind === 'user') {
-                  const over = block.text.length > USER_CLAMP
-                  const body = over && !expanded[block.id] ? `${block.text.slice(0, USER_CLAMP)}…` : block.text
+                  const over = needsUserClamp(block.text)
+                  const body = clampUser(block.text, !!expanded[block.id])
                   return (
                     <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
@@ -1903,10 +1900,9 @@ export function Workspace() {
                 if (block.kind === 'thought') {
                   const live = index === shown.length - 1 && (status === 'running' || status === 'starting')
                   // finished reasoning collapses to its first lines; live thinking stays open
-                  const over = block.text.length > THOUGHT_CLAMP
-                  const open = live || over === false || expanded[block.id]
-                  const body =
-                    live || open ? block.text : `${block.text.slice(0, THOUGHT_CLAMP).trimEnd()}…`
+                  const over = needsThoughtClamp(block.text)
+                  const open = live || !over || !!expanded[block.id]
+                  const body = clampThought(block.text, !!expanded[block.id], live)
                   return (
                     <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
