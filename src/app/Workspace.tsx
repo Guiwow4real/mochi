@@ -1003,6 +1003,10 @@ export function Workspace() {
 
   useEffect(() => {
     if (!isTauri || !targetRow) return
+    // our own engine attached to this file? acp updates already paint every event, and
+    // merging the file tail too would double them (the anchor cannot know what the
+    // engine already drew). A dead engine drops the attachment case.
+    if (attachedSession === targetRow.path && status !== 'exited') return
     let live = true
     const path = targetRow.path
 
@@ -1050,7 +1054,7 @@ export function Workspace() {
       live = false
       window.clearInterval(timer)
     }
-  }, [targetRow?.path, mergeEvent])
+  }, [targetRow?.path, mergeEvent, status])
 
   const sendText = useCallback(async (raw: string) => {
     const text = raw.trim()
