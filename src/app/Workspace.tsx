@@ -448,6 +448,7 @@ export function Workspace() {
   const stickRef = useRef(true)
   const [following, setFollowing] = useState(true)
   const [unseen, setUnseen] = useState(0)
+  const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
   const seenLenRef = useRef<number | null>(null)
   const pullRef = useRef(0)
   const releaseRef = useRef<number | null>(null)
@@ -1206,6 +1207,35 @@ export function Workspace() {
   const hidden = Math.max(0, blocks.length - windowSize)
   const shown = hidden > 0 ? blocks.slice(hidden) : blocks
 
+  // three or more identical tool calls in a row read as one action, not as three rows
+  const toolRuns = useMemo(() => {
+    const byIndex = new Map<number, { id: string; name: string; length: number; start: number }>()
+    let index = 0
+    while (index < shown.length) {
+      const block = shown[index]
+      if (block.kind === 'tool' && block.status === 'completed') {
+        let end = index + 1
+        while (
+          end < shown.length &&
+          shown[end].kind === 'tool' &&
+          (shown[end] as Extract<Block, { kind: 'tool' }>).status === 'completed' &&
+          (shown[end] as Extract<Block, { kind: 'tool' }>).name === block.name
+        ) {
+          end += 1
+        }
+        const length = end - index
+        if (length >= 3) {
+          const run = { id: `run-${block.id}`, name: block.name, length, start: index }
+          for (let cursor = index; cursor < end; cursor += 1) byIndex.set(cursor, run)
+        }
+        index = end
+      } else {
+        index += 1
+      }
+    }
+    return byIndex
+  }, [shown])
+
   const loadEarlier = () => {
     const element = eventsRef.current
     const before = element?.scrollHeight ?? 0
@@ -1557,6 +1587,33 @@ export function Workspace() {
                 </div>
               )}
               {shown.map((block, index) => {
+                const run = toolRuns.get(index)
+                if (run && !openRuns[run.id] && index !== run.start) return null
+                const runHeader = run && index === run.start && (
+                  <div key={`${run.id}-head`} class="ev">
+                    <div class="ev-gut">
+                      <Icon name="terminal" size={14} />
+                    </div>
+                    <div class="ev-body">
+                      <button
+                        class="tool-run"
+                        aria-expanded={!!openRuns[run.id]}
+                        onClick={() =>
+                          setOpenRuns((map) => ({ ...map, [run.id]: !map[run.id] }))
+                        }
+                      >
+                        <Icon name={openRuns[run.id] ? 'chevdown' : 'chevright'} size={12} />
+                        <span class="tool-name">{TOOL_VERB[run.name] ?? run.name}</span>
+                        <span class="tool-arg">×{run.length}</span>
+                        <span class="st">
+                          <Icon name="check" size={12} />
+                          <span class="ok">done</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )
+                if (run && !openRuns[run.id] && index === run.start) return runHeader
                 if (block.kind === 'user') {
                   return (
                     <div key={block.id} class="ev">
@@ -1624,7 +1681,14 @@ export function Workspace() {
                   )
                 }
                 if (block.kind === 'tool') {
-                  return renderTool(block)
+                  return runHeader ? (
+                    <>
+                      {runHeader}
+                      {renderTool(block)}
+                    </>
+                  ) : (
+                    renderTool(block)
+                  )
                 }
                 if (block.kind === 'permission') {
                   return (
