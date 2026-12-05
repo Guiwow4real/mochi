@@ -917,7 +917,11 @@ export function Workspace() {
     const cached = readSessionEvents(targetRow.path)
     if (cached && cached.length > 0) {
       tailRef.current = cached
-      setBlocks(cached.map((event, index) => eventToBlock(event, `c${index}`)))
+      setBlocks(
+        cached
+          .filter((event) => event.kind !== 'state')
+          .map((event, index) => eventToBlock(event, `c${index}`)),
+      )
       setStatus('ready')
     }
     void previewTranscript(targetRow)
