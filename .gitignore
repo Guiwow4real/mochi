@@ -34,3 +34,7 @@ Thumbs.db
 .cache/
 coverage/
 .eslintcache
+
+# scratch dirs tools leave behind (headless-chrome profiles and the like): never ours
+.tmp-*/
+
