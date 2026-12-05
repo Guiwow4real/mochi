@@ -562,6 +562,11 @@ export function Shell(props: { children: ComponentChildren }) {
                                   icon: 'copy',
                                   run: () => void navigator.clipboard.writeText(row.path),
                                 },
+                                {
+                                  label: 'Copy title',
+                                  icon: 'copy',
+                                  run: () => void navigator.clipboard.writeText(sessionLabel(row)),
+                                },
                               ],
                             })
                           }}
