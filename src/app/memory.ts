@@ -138,6 +138,34 @@ export function writeOpenToolKeys(sessionKey: string, keys: string[]) {
   }
 }
 
+const OPEN_RUNS_KEY = 'mochi.open-runs'
+const OPEN_RUNS_LIMIT = 120
+
+type OpenRuns = Record<string, string[]>
+
+function readOpenRuns(): OpenRuns {
+  try {
+    const raw = localStorage.getItem(OPEN_RUNS_KEY)
+    return raw ? (JSON.parse(raw) as OpenRuns) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function readOpenRunKeys(sessionKey: string): string[] {
+  return readOpenRuns()[sessionKey] ?? []
+}
+
+export function writeOpenRunKeys(sessionKey: string, keys: string[]) {
+  const all = readOpenRuns()
+  all[sessionKey] = keys.slice(-OPEN_RUNS_LIMIT)
+  try {
+    localStorage.setItem(OPEN_RUNS_KEY, JSON.stringify(all))
+  } catch {
+    /* private mode */
+  }
+}
+
 const SESSIONS_KEY = 'mochi.session-cache'
 const SESSIONS_MAX = 12
 const EVENTS_MAX = 120

@@ -13,6 +13,7 @@ import {
   lastSession,
   memoryKeyFor,
   readMemory,
+  readOpenRunKeys,
   readOpenToolKeys,
   readSessionEvents,
   rememberLast,
@@ -20,6 +21,7 @@ import {
   writeDraft,
   writeSessionEvents,
   writeSetting,
+  writeOpenRunKeys,
   writeOpenToolKeys,
   writeScroll,
 } from './memory'
@@ -448,7 +450,9 @@ export function Workspace() {
   const stickRef = useRef(true)
   const [following, setFollowing] = useState(true)
   const [unseen, setUnseen] = useState(0)
-  const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
+  const [openRuns, setOpenRuns] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(readOpenRunKeys(memoryKey).map((key) => [key, true])),
+  )
   const seenLenRef = useRef<number | null>(null)
   const pullRef = useRef(0)
   const releaseRef = useRef<number | null>(null)
@@ -1225,7 +1229,7 @@ export function Workspace() {
         }
         const length = end - index
         if (length >= 3) {
-          const run = { id: `run-${block.id}`, name: block.name, length, start: index }
+          const run = { id: `run|${block.name}|${block.title}`, name: block.name, length, start: index }
           for (let cursor = index; cursor < end; cursor += 1) byIndex.set(cursor, run)
         }
         index = end
@@ -1600,7 +1604,16 @@ export function Workspace() {
                         class="tool-run"
                         aria-expanded={!!openRuns[run.id]}
                         onClick={() =>
-                          setOpenRuns((map) => ({ ...map, [run.id]: !map[run.id] }))
+                          setOpenRuns((map) => {
+                            const next = { ...map, [run.id]: !map[run.id] }
+                            writeOpenRunKeys(
+                              memoryKey,
+                              Object.entries(next)
+                                .filter(([, value]) => value)
+                                .map(([key]) => key),
+                            )
+                            return next
+                          })
                         }
                       >
                         <Icon name={openRuns[run.id] ? 'chevdown' : 'chevright'} size={12} />
