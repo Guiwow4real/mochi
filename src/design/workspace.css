@@ -823,6 +823,13 @@ pre.code .key { color: var(--accent-2); }
   overflow-x: auto;
   white-space: pre;
 }
+
+/* a giant script in an approval card scrolls in place, like tool payloads */
+.approve-cmd {
+  max-height: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .approve-note {
   font-size: 0.75rem;
   line-height: 1.55;
