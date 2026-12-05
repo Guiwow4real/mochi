@@ -206,6 +206,28 @@ fn first_user_text(path: &Path) -> Option<String> {
     None
 }
 
+/// Resolves 8.3 short names (`ADMINI~1`) and case/separator variants to one path, so
+/// the same folder never becomes two sidebar groups. Missing folders keep their raw
+/// value: a deleted project still has sessions worth listing.
+fn normalize_cwd(raw: &str, cache: &mut std::collections::HashMap<String, String>) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if let Some(hit) = cache.get(raw) {
+        return hit.clone();
+    }
+    let resolved = fs::canonicalize(raw)
+        .ok()
+        .map(|path| {
+            let text = path.display().to_string();
+            // verbatim paths carry a \?\ prefix that is not part of the folder's name
+            text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text)
+        })
+        .unwrap_or_else(|| raw.to_string());
+    cache.insert(raw.to_string(), resolved.clone());
+    resolved
+}
+
 fn modified_ms(meta: &fs::Metadata) -> u64 {
     meta.modified()
         .ok()
@@ -226,6 +248,7 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
     let mut files_seen = 0usize;
     let mut files_skipped = 0usize;
     let mut total_bytes = 0u64;
+    let mut cwd_cache: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
     let dirs = match fs::read_dir(root) {
         Ok(d) => d,
@@ -306,7 +329,7 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
                 session_id,
                 title: head.title,
                 title_source: head.title_source,
-                cwd: head.cwd,
+                cwd: head.cwd.map(|cwd| normalize_cwd(&cwd, &mut cwd_cache)),
                 started_at: head.started_at,
                 parent_session: head.parent_session,
                 size: meta.len(),
@@ -582,6 +605,27 @@ pub fn session_detail(root: &Path, path: &str) -> Result<SessionDetail, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// cwd normalization: an existing folder resolves (no verbatim prefix leaks into the
+    /// sidebar key), a missing folder keeps its raw text, and the memo answers repeats.
+    #[test]
+    fn cwd_normalization_resolves_and_falls_back() {
+        let dir = std::env::temp_dir().join("mochi-cwd-norm-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cache = std::collections::HashMap::new();
+
+        let resolved = normalize_cwd(dir.to_str().unwrap(), &mut cache);
+        assert!(!resolved.starts_with(r"\\?\"), "verbatim prefix must be stripped: {resolved}");
+        assert!(std::path::Path::new(&resolved).is_dir(), "resolved path must exist: {resolved}");
+        assert_eq!(cache.len(), 1);
+
+        let again = normalize_cwd(dir.to_str().unwrap(), &mut cache);
+        assert_eq!(resolved, again, "the memo returns the same answer");
+        assert_eq!(cache.len(), 1, "the memo is per unique string");
+
+        let missing = "Z:\\mochi-definitely-not-here\\proj";
+        assert_eq!(normalize_cwd(missing, &mut cache), missing);
+    }
 
     #[test]
     fn bridge_state_entries_map_to_state_events() {
