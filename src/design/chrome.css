@@ -602,6 +602,62 @@ svg.icon {
   white-space: nowrap;
 }
 
+/* open sessions, browser style: one row above the canvas, the active tab reads as current */
+.tabstrip {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabstrip::-webkit-scrollbar { display: none; }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  max-width: 200px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.75rem;
+}
+.tab:hover { background: var(--surface-3); color: var(--text); }
+.tab.on {
+  background: var(--bg);
+  border-color: var(--line-mid);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--accent-line);
+}
+.tab-hit {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+.tab-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-4);
+  cursor: pointer;
+}
+.tab-x:hover { background: var(--surface-3); color: var(--text); }
+
 .tb-right {
   margin-left: auto;
   display: flex;

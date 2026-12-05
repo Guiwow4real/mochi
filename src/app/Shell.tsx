@@ -6,6 +6,7 @@ import { TitleBar } from './TitleBar'
 import { chainRoot, dayGroups, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, invalidate, useSessionStore } from './sessionStore'
 import { readCollapsed, readPinned, readShowAll, writeCollapsed, writePinned, writeShowAll } from './memory'
+import { closeTab, neighbourOf, openTab, useTabs } from './tabs'
 import { useChrome } from './chromeStore'
 import { useBusyLabel } from './busy'
 import { mark } from './diag'
@@ -81,6 +82,14 @@ export function Shell(props: { children: ComponentChildren }) {
   const params = new URLSearchParams(hash.split('?')[1] ?? '')
   const activeProject = params.get('project')
   const activeSession = params.get('session')
+  const openTabs = useTabs()
+
+  // a session opened by any route (sidebar, recent, Continue, palette) earns a tab
+  useEffect(() => {
+    if (!activeSession) return
+    const row = rows.find((candidate) => candidate.path === activeSession)
+    openTab(activeSession, row ? sessionLabel(row) : 'Session')
+  }, [activeSession, rows])
 
   const needle = query.trim().toLowerCase()
   const visible = useMemo(() => {
@@ -735,6 +744,42 @@ export function Shell(props: { children: ComponentChildren }) {
           dirty={chrome.dirty}
           note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
         />
+        {openTabs.length > 0 && (
+          <div class="tabstrip" role="tablist" aria-label="Open sessions">
+            {openTabs.map((tab) => {
+              const row = rows.find((candidate) => candidate.path === tab.path)
+              const label = row ? sessionLabel(row) : tab.label
+              const on = activeSession === tab.path
+              return (
+                <div key={tab.path} class={`tab${on ? ' on' : ''}`} role="tab" aria-selected={on}>
+                  <a
+                    class="tab-hit"
+                    href={`#/?session=${encodeURIComponent(tab.path)}`}
+                    title={tab.path}
+                  >
+                    {label}
+                  </a>
+                  <button
+                    class="tab-x"
+                    aria-label={`Close ${label}`}
+                    title="Close"
+                    onClick={() => {
+                      const neighbour = neighbourOf(tab.path)
+                      closeTab(tab.path)
+                      if (on) {
+                        location.hash = neighbour
+                          ? `#/?session=${encodeURIComponent(neighbour.path)}`
+                          : '#/'
+                      }
+                    }}
+                  >
+                    <Icon name="x" size={11} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
         <div class="canvas">{props.children}</div>
       </main>
 
