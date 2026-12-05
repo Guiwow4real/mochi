@@ -430,6 +430,7 @@ export function Workspace() {
   const endRef = useRef<HTMLDivElement>(null)
   const eventsRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const [following, setFollowing] = useState(true)
   const pullRef = useRef(0)
   const releaseRef = useRef<number | null>(null)
   // Rubber band at the timeline edges: past the last event (or above the first) the content
@@ -1016,9 +1017,12 @@ export function Workspace() {
     if (!el) return
     const saved = readMemory(memoryKey).scrollTop
     stickRef.current = saved === 0
+    setFollowing(saved === 0)
     if (saved > 0) requestAnimationFrame(() => { el.scrollTop = saved })
     const onScroll = () => {
-      stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+      const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+      stickRef.current = near
+      setFollowing(near)
       writeScroll(memoryKey, el.scrollTop)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -1645,6 +1649,20 @@ export function Workspace() {
               })}
               <div ref={endRef} />
             </div>
+            {!following && (
+              <button
+                class="jump"
+                onClick={() => {
+                  const element = eventsRef.current
+                  element?.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+                  stickRef.current = true
+                  setFollowing(true)
+                }}
+              >
+                <Icon name="chevdown" size={12} />
+                Jump to latest
+              </button>
+            )}
           </div>
 
           <div class="dock">

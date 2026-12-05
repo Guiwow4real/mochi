@@ -1174,3 +1174,25 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .menu-search:focus { border-color: var(--line-strong); }
 
 .menu button .opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* appears only when the reader has scrolled away from the stream */
+.jump {
+  position: absolute;
+  right: 26px;
+  bottom: 16px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px 0 9px;
+  border: 1px solid var(--line-mid);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+.jump:hover { color: var(--text); border-color: color-mix(in srgb, var(--line-mid) 65%, var(--text-4)); }
+.jump .icon { color: var(--text-3); }
