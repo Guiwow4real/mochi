@@ -1539,7 +1539,10 @@ export function Workspace() {
                   if (element) magnetize(element as HTMLElement)
                 }}
                 onPointerDown={ripple}
-                onClick={() => setDraft(action.prompt)}
+                onClick={() => {
+                  setDraft(action.prompt)
+                  requestAnimationFrame(() => inputRef.current?.focus())
+                }}
               >
                 <Icon name={action.icon} size={12} />
                 {action.label}
