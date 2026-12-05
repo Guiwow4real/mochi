@@ -644,6 +644,8 @@ export function Workspace() {
   const confirmedLarge = useRef<Set<string>>(new Set())
   const newSessionRef = useRef<string | null>(null)
   const busyRef = useRef(false)
+  /** Latest previewTranscript, callable from listeners registered before it exists. */
+  const previewTranscriptRef = useRef<((path: string) => Promise<unknown>) | null>(null)
   /** Streaming deltas waiting for the next frame, keyed by block kind. */
   const streamBuffers = useRef<Record<'user' | 'assistant' | 'thought', string | undefined>>({
     user: undefined,
@@ -752,6 +754,40 @@ export function Workspace() {
       setStatus('running')
     }).then((fn) => disposers.push(fn))
 
+    // CLI writes the file while this window only watches: merge the new events live
+    listen<{ path: string; events: Array<{ kind: string; text: string }>; reset: boolean }>(
+      'session://append',
+      (event) => {
+        if (busyRef.current) return
+        const current = attachedPath ?? attachedSession
+        if (!current || event.payload.path !== current) return
+        if (event.payload.reset) {
+          void previewTranscriptRef.current?.(current)
+          return
+        }
+        for (const item of event.payload.events) {
+          if (item.kind === 'state') continue
+          if (item.kind === 'tool') {
+            append({
+              kind: 'tool',
+              id: nextId(),
+              name: 'tool',
+              title: item.text.split('\n')[0].slice(0, 72),
+              status: 'completed',
+              output: item.text,
+            })
+            continue
+          }
+          const kind =
+            item.kind === 'user' ? 'user'
+            : item.kind === 'thought' ? 'thought'
+            : item.kind === 'assistant' ? 'assistant'
+            : null
+          if (kind) appendTo(kind as 'user' | 'assistant' | 'thought', item.text)
+        }
+      },
+    ).then((fn) => disposers.push(fn))
+
     listen<{ state: string }>('acp://status', (event) => {
       if (event.payload.state === 'exited') {
         setStatus('exited')
@@ -785,6 +821,8 @@ export function Workspace() {
         if (modeOption?.currentValue) setMode(modeOption.currentValue)
         attachedSession = row.path
         setAttachedPath(row.path)
+        // the tail follower makes CLI-side appends to THIS file appear live
+        void invoke('session_follow', { path: row.path }).catch(() => {})
         setStatus('ready')
         setConfirmResume(null)
 
@@ -982,6 +1020,13 @@ export function Workspace() {
       endBusy('session')
     }
   }, [append])
+
+  // the follower's reset path re-previews by path; adapt the row-shaped signature
+  previewTranscriptRef.current = async (path: string) => {
+    const row = getSnapshotRows().find((candidate) => candidate.path === path)
+    if (row) await previewTranscript(row)
+    return undefined
+  }
 
   /**
    * Live tail of the open session, polled. The CLI writes the same file, so this is what makes
