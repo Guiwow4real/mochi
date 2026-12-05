@@ -562,6 +562,22 @@
 .ev-gut .icon { color: var(--text-4); background: var(--bg); }
 .ev-body { flex: 1; min-width: 0; }
 
+/* chat shapes: your message is a right-aligned bubble, the agent answers in plain text
+   (a long answer inside a bubble reads as a wall of boxed text) */
+.ev-user { flex-direction: row-reverse; }
+.ev-user .ev-gut { opacity: 0; }
+.ev-user .ev-body {
+  flex: 0 1 auto;
+  max-width: min(78%, 640px);
+  padding: 10px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--accent-bg);
+}
+.ev-user .ev-kicker { justify-content: flex-end; }
+.ev-user .said { white-space: pre-wrap; }
+.ev-assistant .ev-body { max-width: 74ch; }
+
 .ev-kicker {
   display: flex;
   align-items: center;
