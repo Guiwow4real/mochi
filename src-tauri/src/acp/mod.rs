@@ -180,7 +180,14 @@ impl AcpHost {
             "session/load",
             json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] }),
         )?;
-        self.session_id = Some(session_id.to_string());
+        // a plain resume keeps the id we asked for (verified: the response carries only
+        // configOptions and modes); a forking load names the new one, and the window
+        // follows that instead of pointing at a dead file
+        self.session_id = result
+            .get("sessionId")
+            .and_then(|s| s.as_str())
+            .map(str::to_string)
+            .or_else(|| Some(session_id.to_string()));
         Ok(result)
     }
 
