@@ -438,7 +438,13 @@
 }
 .side-plan li.completed { color: var(--text-3); }
 
-.events { flex: 1; overflow-y: auto; padding: 1.625rem 0 7.375rem; min-height: 0; }
+.events {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.625rem 0 7.375rem;
+}
 .events-inner { max-width: 780px; margin: 0 auto; padding: 0 40px; }
 
 .ev {
@@ -1021,10 +1027,10 @@ pre.code .key { color: var(--accent-2); }
     display 160ms allow-discrete;
 }
 
-.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
+dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 
 @starting-style {
-  .dialog[open] { opacity: 0; transform: scale(0.98); }
+  dialog.dialog[open] { opacity: 0; transform: scale(0.98); }
 }
 .dialog::backdrop {
   background: rgba(0, 0, 0, 0.55);

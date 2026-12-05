@@ -406,10 +406,41 @@ export function Shell(props: { children: ComponentChildren }) {
           </div>
         )}
 
+
+        <div class="sb-foot">
+          <span class="avatar" aria-hidden="true">M</span>
+          <span class="who">{rows.length > 0 ? `${rows.length} sessions` : 'local'}</span>
+          <a class="wbtn" href="#/settings" aria-label="Settings" title="Settings">
+            <Icon name="sliders" size={14} />
+          </a>
+        </div>
+      </aside>
+
+      {busy && (
+        <div class="busy" role="status" aria-live="polite">
+          <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#i-load" />
+          </svg>
+          <span>{busy}</span>
+        </div>
+      )}
+
+      <main class="main">
+        <TitleBar
+          title={chrome.title}
+          project={chrome.project}
+          subtitle={chrome.subtitle}
+          state={chrome.state}
+          dirty={chrome.dirty}
+          note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
+        />
+        <div class="canvas">{props.children}</div>
+      </main>
+
         {newOpen && (
-          <div class="overlay" onClick={() => setNewOpen(false)}>
+          <div class="sheet" onClick={() => setNewOpen(false)}>
             <div
-              class="dialog new-session"
+              class="sheet-card new-session"
               role="dialog"
               aria-modal="true"
               onClick={(event) => event.stopPropagation()}
@@ -469,36 +500,6 @@ export function Shell(props: { children: ComponentChildren }) {
             </div>
           </div>
         )}
-
-        <div class="sb-foot">
-          <span class="avatar" aria-hidden="true">M</span>
-          <span class="who">{rows.length > 0 ? `${rows.length} sessions` : 'local'}</span>
-          <a class="wbtn" href="#/settings" aria-label="Settings" title="Settings">
-            <Icon name="sliders" size={14} />
-          </a>
-        </div>
-      </aside>
-
-      {busy && (
-        <div class="busy" role="status" aria-live="polite">
-          <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#i-load" />
-          </svg>
-          <span>{busy}</span>
-        </div>
-      )}
-
-      <main class="main">
-        <TitleBar
-          title={chrome.title}
-          project={chrome.project}
-          subtitle={chrome.subtitle}
-          state={chrome.state}
-          dirty={chrome.dirty}
-          note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
-        />
-        <div class="canvas">{props.children}</div>
-      </main>
     </div>
   )
 }

@@ -29,6 +29,7 @@ svg.icon {
 }
 
 .app {
+  position: relative;
   display: flex;
   height: 100vh;
   overflow: hidden;
@@ -632,18 +633,28 @@ svg.icon {
 .new-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-row .meta { font-size: 11px; color: var(--text-4); }
 
-.overlay {
-  position: fixed;
+/* The new-session sheet is an absolute layer inside the app, not a fixed window overlay:
+   a brand-new fixed layer that animates in can stop presenting frames on WebView2. No animation,
+   no transform hack — it is mounted visible on the first frame. */
+.sheet {
+  position: absolute;
   inset: 0;
   z-index: 70;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  transform: translateZ(0);   /* own layer: avoids a repaint of the whole window */
-  animation: overlay-in 140ms var(--ease-out);
+  padding: 84px 24px 24px;
+  background: color-mix(in srgb, #000 45%, transparent);
 }
-@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+
+.sheet-card {
+  width: min(460px, calc(100vw - 48px));
+  border: 1px solid var(--line-mid);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
 
 .new-row.pick { color: var(--text); }
 .new-row.pick .icon { color: var(--accent); }

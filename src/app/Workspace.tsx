@@ -430,6 +430,38 @@ export function Workspace() {
   const endRef = useRef<HTMLDivElement>(null)
   const eventsRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const pullRef = useRef(0)
+  const releaseRef = useRef<number | null>(null)
+  // Rubber band at the timeline edges: past the last event (or above the first) the content
+  // follows the wheel a little and springs back. Written straight to the DOM — a wheel-driven
+  // setState would re-render the whole timeline on every frame.
+  const springBack = () => {
+    const inner = eventsRef.current?.firstElementChild as HTMLElement | null
+    if (!inner) return
+    pullRef.current = 0
+    inner.style.transition = 'transform 280ms cubic-bezier(.22,.9,.28,1)'
+    inner.style.transform = 'translateY(0px)'
+  }
+
+  const onTimelineWheel = (event: WheelEvent) => {
+    const scroller = eventsRef.current
+    const inner = scroller?.firstElementChild as HTMLElement | null
+    if (!scroller || !inner) return
+    const atTop = scroller.scrollTop <= 0
+    const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+    const pulling = (atTop && event.deltaY < 0) || (atBottom && event.deltaY > 0)
+    if (!pulling) {
+      if (pullRef.current !== 0) springBack()
+      return
+    }
+    event.preventDefault()
+    pullRef.current = Math.max(-84, Math.min(84, pullRef.current + event.deltaY * 0.32))
+    inner.style.transition = 'none'
+    inner.style.transform = `translateY(${pullRef.current}px)`
+    if (releaseRef.current) window.clearTimeout(releaseRef.current)
+    releaseRef.current = window.setTimeout(springBack, 130)
+  }
+
   const index = useSessionStore()
 
 
@@ -1387,7 +1419,7 @@ export function Workspace() {
       ) : (
         <div class="thread">
           <div class="timeline-col">
-          <div class="events" ref={eventsRef}>
+          <div class="events" ref={eventsRef} onWheel={onTimelineWheel}>
             <div class="events-inner">
               {hidden > 0 && (
                 <div class="ev">
