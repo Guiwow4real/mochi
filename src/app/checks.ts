@@ -5,6 +5,8 @@
  * these measure our own controls against the M3 tokens.
  */
 
+import { setChrome } from './chromeStore'
+
 export type CheckResult = { id: string; name: string; pass: boolean; actual: string; expected: string }
 
 const results: CheckResult[] = []
@@ -356,6 +358,36 @@ export async function runChecks(): Promise<CheckResult[]> {
   const del = find('[data-testid="diff-del"]')
   expect('s7.diff.add', 'Added row uses diffAddBg', sameColor(style(add)?.backgroundColor ?? '', token('diff-add-bg')), style(add)?.backgroundColor, token('diff-add-bg'))
   expect('s7.diff.del', 'Removed row uses diffDelBg', sameColor(style(del)?.backgroundColor ?? '', token('diff-del-bg')), style(del)?.backgroundColor, token('diff-del-bg'))
+
+  /* ---- S8 title bar pills --------------------------------------------- */
+  // the pills live in the real shell, not the fixture; the fixture's chrome is
+  // set through chromeStore, so drive the store directly and let the pills render
+  // capture every field the fixture page published, or the restore will drop them
+  const pre = find('.titlebar-path')
+  const savedChrome = {
+    title: find('.titlebar-title')?.textContent ?? 'Workspace',
+    project: pre?.textContent || undefined,
+    subtitle: pre?.getAttribute('title') || undefined,
+    dirty: undefined,
+  }
+  setChrome({ title: 'Pills probe', state: 'running', since: Date.now() - 65_000 })
+  await wait(80)
+  const titlebar = find('.titlebar')
+  if (titlebar) {
+    const stateBtn = find('button.state', titlebar)
+    expect('s8.pill.button', 'State pills are buttons with a verb', !!stateBtn, stateBtn ? stateBtn.tagName.toLowerCase() : 'none', 'button.state')
+    const copy = stateBtn?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+    expect('s8.pill.verb', 'The pill carries an actionable verb', /^(Stopping…|Running|Approval|Failed · retry)/.test(copy), copy.slice(0, 24), 'Running|Stopping|Approval|Failed · retry')
+    expect('s8.pill.hint', 'The pill exposes a tooltip verb', !!stateBtn?.getAttribute('title'), stateBtn?.getAttribute('title') ?? '', 'non-empty')
+    const count = stateBtn?.querySelector('.state-count')?.textContent ?? ''
+    expect('s8.pill.clock', 'The running pill counts the elapsed time', /^\d+:\d\d$/.test(count), count, 'm:ss')
+    // the three states swap in place; prove the approval variant answers too
+    setChrome({ title: 'Pills probe', state: 'approval' })
+    await wait(80)
+    const warn = find('button.state.warn', titlebar)
+    expect('s8.pill.approval', 'The approval pill is a button that offers the dialog', warn?.textContent?.includes('Approval') ?? false, warn?.textContent?.trim() ?? '', 'Approval')
+    setChrome(savedChrome)
+  }
 
   window.__fixtureResults = { scheme, results: [...results] }
   window.__fixtureRuns = (window.__fixtureRuns ?? 0) + 1
