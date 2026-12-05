@@ -74,6 +74,7 @@ export function Shell(props: { children: ComponentChildren }) {
     hasEnteredOnce = true
   }, [])
   const navRef = useRef<HTMLElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const { projects, rows, loading, elapsedMs } = useSessionStore()
 
   const hash = typeof location !== 'undefined' ? location.hash || '#/' : '#/'
@@ -180,11 +181,22 @@ export function Shell(props: { children: ComponentChildren }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setMenu(null)
     }
+    // focus moves with the menu, so a keyboard user lands inside it immediately
+    const frame = requestAnimationFrame(() => {
+      menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    })
+    // focus that leaves the menu means the user moved on: the menu should not linger
+    const onFocusIn = (event: FocusEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenu(null)
+    }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', onKey)
+    document.addEventListener('focusin', onFocusIn)
     return () => {
+      cancelAnimationFrame(frame)
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', onKey)
+      document.removeEventListener('focusin', onFocusIn)
     }
   }, [menu])
 
@@ -636,9 +648,28 @@ export function Shell(props: { children: ComponentChildren }) {
         {menu && (
           <div
             class="ctx"
+            ref={menuRef}
             style={`left:${menu.x}px; top:${menu.y}px`}
             role="menu"
             onMouseDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+              if (items.length === 0) return
+              const at = items.indexOf(document.activeElement as HTMLButtonElement)
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                items[(at + 1) % items.length].focus()
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                items[(at - 1 + items.length) % items.length].focus()
+              } else if (event.key === 'Home') {
+                event.preventDefault()
+                items[0].focus()
+              } else if (event.key === 'End') {
+                event.preventDefault()
+                items[items.length - 1].focus()
+              }
+            }}
           >
             <div class="ctx-head">{menu.title}</div>
             {menu.items.map((item) => (
