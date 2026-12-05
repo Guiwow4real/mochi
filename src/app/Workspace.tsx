@@ -1196,6 +1196,15 @@ export function Workspace() {
     return false
   }, [blocks])
 
+  // the running pill stops the run, same verb as the composer's stop button
+  useEffect(() => {
+    const halt = () => {
+      if (busyRef.current) void stop()
+    }
+    window.addEventListener('mochi:stop', halt)
+    return () => window.removeEventListener('mochi:stop', halt)
+  }, [stop])
+
   // a dismissed approval can be brought back from the title bar
   useEffect(() => {
     const reopen = () => {

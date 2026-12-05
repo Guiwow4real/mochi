@@ -117,10 +117,15 @@ export function TitleBar(props: {
 
   const pill =
     props.state === 'running' ? (
-      <span class="state" role="status" aria-live="polite">
+      <button
+        class="state"
+        aria-live="polite"
+        title="Stop the run"
+        onClick={() => window.dispatchEvent(new CustomEvent('mochi:stop'))}
+      >
         <span class="dot run" style="box-shadow:none" />
         Running{elapsed && <span class="state-count">{elapsed}</span>}
-      </span>
+      </button>
     ) : props.state === 'approval' ? (
       <button
         class="state warn"

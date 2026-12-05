@@ -787,5 +787,7 @@ svg.icon {
 button.state {
   font-family: inherit;
   cursor: pointer;
+  transition: filter 120ms var(--ease-out);
 }
-button.state.err:hover { filter: brightness(1.15); }
+button.state:hover { filter: brightness(1.14); }
+button.state:active { filter: brightness(0.96); }
