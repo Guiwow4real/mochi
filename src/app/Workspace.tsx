@@ -77,6 +77,8 @@ const MAX_BLOCKS = 600
 /** Rendered per page. Everything stays in memory; only this many blocks reach the DOM. */
 const PAGE_BLOCKS = 80
 const MAX_TEXT = 24_000
+/** A pasted prompt this long is a document, not a message; clamp until asked. */
+const USER_CLAMP = 1_200
 
 function clampText(text: string): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n… truncated` : text
@@ -464,6 +466,8 @@ export function Workspace() {
   const pendingPermissionIdRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
   const [copied, setCopied] = useState<string | null>(null)
+  /** user blocks clamped to USER_CLAMP until expanded; per-block, session-local */
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const sendRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
@@ -1825,6 +1829,8 @@ export function Workspace() {
                 )
                 if (run && !openRuns[run.id] && index === run.start) return runHeader
                 if (block.kind === 'user') {
+                  const over = block.text.length > USER_CLAMP
+                  const body = over && !expanded[block.id] ? `${block.text.slice(0, USER_CLAMP)}…` : block.text
                   return (
                     <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
@@ -1833,8 +1839,32 @@ export function Workspace() {
                       <div class="ev-body">
                         <div class="ev-kicker">
                           <span class="who">You</span>
+                          <button
+                            class={`msg-act${copied === block.id ? ' copied' : ''}`}
+                            aria-label="Copy message"
+                            title="Copy message"
+                            onPointerDown={ripple}
+                            onClick={(event) => {
+                              ripple(event)
+                              void navigator.clipboard.writeText(block.text)
+                              setCopied(block.id)
+                              window.setTimeout(() => setCopied(null), 900)
+                            }}
+                          >
+                            <Icon name={copied === block.id ? 'check' : 'copy'} size={12} />
+                          </button>
                         </div>
-                        <div class="said">{block.text}</div>
+                        <div class="said">{body}</div>
+                        {over && (
+                          <button
+                            class="qbtn show-more"
+                            onClick={() =>
+                              setExpanded((map) => ({ ...map, [block.id]: !map[block.id] }))
+                            }
+                          >
+                            {expanded[block.id] ? 'Show less' : `Show all ${block.text.length.toLocaleString()} chars`}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )
