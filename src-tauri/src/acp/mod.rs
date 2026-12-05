@@ -218,6 +218,15 @@ impl AcpHost {
         }))
     }
 
+    /// False once the engine process has exited; the slot then needs reaping.
+    pub fn is_alive(&mut self) -> bool {
+        match self.child.try_wait() {
+            Ok(Some(_)) => false,
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
+
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();

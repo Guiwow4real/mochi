@@ -77,8 +77,14 @@ fn watch_start(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 fn acp_start(app: AppHandle, state: State<AppState>, approval: Option<String>) -> Result<serde_json::Value, String> {
     let approval = approval.unwrap_or_else(|| "always-ask".to_string());
     let mut slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
-    if let Some(host) = slot.as_ref() {
-        return Ok(serde_json::json!({ "running": true, "approval": host.approval, "sessionId": host.session_id }));
+    if let Some(host) = slot.as_mut() {
+        // a crashed engine still sits in the slot; reaping it here is what makes
+        // "start a new turn to respawn it" true instead of a broken promise
+        if !host.is_alive() {
+            *slot = None;
+        } else {
+            return Ok(serde_json::json!({ "running": true, "approval": host.approval, "sessionId": host.session_id }));
+        }
     }
     let host = acp::AcpHost::spawn(app, &approval)?;
     let info = host.initialize()?;
