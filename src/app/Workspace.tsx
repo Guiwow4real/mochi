@@ -846,6 +846,12 @@ export function Workspace() {
   /** One SessionEvent → one Block, merged with the previous block when the kind matches. */
   const mergeEvent = useCallback((list: Block[], event: { kind: string; text: string }): Block[] => {
     if (!event.text) return list
+    if (event.kind === 'state') {
+      // mochi-bridge entries: the CLI's turn state, shown in the pill rather than the timeline
+      if (event.text.endsWith(' started')) setStatus('running')
+      else if (event.text.endsWith(' finished')) setStatus('ready')
+      return list
+    }
     const kind =
       event.kind === 'tool' ? 'tool'
       : event.kind === 'thought' ? 'thought'
@@ -881,7 +887,7 @@ export function Workspace() {
     try {
       const events = await invoke<Array<{ kind: string; text: string }>>('session_tail', { path: row.path, limit: 300 })
       setBlocks(
-        events.map((event, index) => {
+        events.filter((event) => event.kind !== 'state').map((event, index) => {
           const id = `p${index}`
           if (event.kind === 'user') return { kind: 'user', id, text: event.text } as Block
           if (event.kind === 'thought') return { kind: 'thought', id, text: event.text } as Block

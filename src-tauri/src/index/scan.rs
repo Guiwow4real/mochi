@@ -340,6 +340,24 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
 /// Parses one JSONL record into zero or more timeline events. Shared by the tail reader and
 /// the live follower, so a message looks the same whether it was read once or appended to.
 pub fn events_from_line(line: &str) -> Vec<SessionEvent> {
+    // mochi-bridge (the omp plugin) appends state entries at turn boundaries; the UI
+    // shows them as status lines rather than conversation text
+    if line.contains("\"customType\":\"mochi-bridge-state\"") {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
+            if let Some(data) = value.get("data") {
+                let state = data.get("state").and_then(|v| v.as_str()).unwrap_or("");
+                let turn = data.get("turn").and_then(|v| v.as_u64()).unwrap_or(0);
+                let text = match state {
+                    "thinking" => format!("turn {turn} started"),
+                    "idle" => format!("turn {turn} finished"),
+                    "tool" => "running a tool".to_string(),
+                    other => format!("{other}"),
+                };
+                return vec![SessionEvent { kind: "state".to_string(), text }];
+            }
+        }
+        return Vec::new();
+    }
     if !line.contains("\"type\":\"message\"") && !line.contains("\"type\": \"message\"") {
         return Vec::new();
     }
