@@ -5,7 +5,7 @@ import { CommandPalette } from './controls'
 import { TitleBar } from './TitleBar'
 import { chainRoot, dayGroups, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, invalidate, useSessionStore } from './sessionStore'
-import { readCollapsed, readPinned, writeCollapsed, writePinned } from './memory'
+import { readCollapsed, readPinned, readShowAll, writeCollapsed, writePinned, writeShowAll } from './memory'
 import { useChrome } from './chromeStore'
 import { useBusyLabel } from './busy'
 import { mark } from './diag'
@@ -60,7 +60,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const [cursor, setCursor] = useState(-1)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => readCollapsed())
   const [pinned, setPinned] = useState<string[]>(() => readPinned())
-  const [showAll, setShowAll] = useState<Record<string, boolean>>({})
+  const [showAll, setShowAll] = useState<Record<string, boolean>>(() => readShowAll())
   const [menu, setMenu] = useState<MenuState>(null)
   // timestamps are pure derivations; a heartbeat re-derives them as minutes pass
   const [, setClockTick] = useState(0)
@@ -604,7 +604,11 @@ export function Shell(props: { children: ComponentChildren }) {
                   class="srow more"
                   aria-expanded={!!showAll[project.key]}
                   onClick={() =>
-                    setShowAll((previous) => ({ ...previous, [project.key]: !previous[project.key] }))
+                    setShowAll((previous) => {
+                      const next = { ...previous, [project.key]: !previous[project.key] }
+                      writeShowAll(next)
+                      return next
+                    })
                   }
                 >
                   <Icon name={showAll[project.key] ? 'chevdown' : 'chevright'} size={12} />

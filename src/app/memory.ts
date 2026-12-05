@@ -73,6 +73,25 @@ export function writeCollapsed(map: Record<string, boolean>) {
   }
 }
 
+const SHOW_ALL_KEY = 'mochi.show-all-projects'
+
+export function readShowAll(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(SHOW_ALL_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function writeShowAll(map: Record<string, boolean>) {
+  try {
+    localStorage.setItem(SHOW_ALL_KEY, JSON.stringify(map))
+  } catch {
+    /* private mode */
+  }
+}
+
 const PINNED_KEY = 'mochi.pinned-projects'
 
 export function readPinned(): string[] {
