@@ -4,7 +4,7 @@
  * Everything here writes through `memory.ts` so the choice survives a restart, and applies
  * immediately — no Save button, no reload.
  */
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { invoke } from '@tauri-apps/api/core'
 import { Icon } from './icons'
 import { setChrome } from './chromeStore'
@@ -83,6 +83,18 @@ export function Settings() {
 
   // YOLO is a two-click switch: arm, then confirm within 4s — no accidental full-auto
   const [armed, setArmed] = useState(false)
+  const [count, setCount] = useState(4)
+  const armTimer = useRef<number | null>(null)
+  const disarm = () => {
+    if (armTimer.current !== null) window.clearInterval(armTimer.current)
+    armTimer.current = null
+    setArmed(false)
+    setCount(4)
+  }
+  // leaving the page with the switch armed would leak a one-shot timer
+  useEffect(() => () => {
+    if (armTimer.current !== null) window.clearInterval(armTimer.current)
+  }, [])
 
   const chooseApproval = (mode: string) => {
     setApproval(mode)
@@ -165,15 +177,26 @@ export function Settings() {
                 onClick={() => {
                   if (approval === 'yolo') return chooseApproval('always-ask')
                   if (armed) {
-                    setArmed(false)
+                    disarm()
                     chooseApproval('yolo')
                   } else {
                     setArmed(true)
-                    window.setTimeout(() => setArmed(false), 4000)
+                    setCount(4)
+                    window.clearInterval(armTimer.current)
+                    armTimer.current = window.setInterval(() => {
+                      setCount((n) => {
+                        if (n <= 1) {
+                          window.clearInterval(armTimer.current)
+                          setArmed(false)
+                          return 4
+                        }
+                        return n - 1
+                      })
+                    }, 1000)
                   }
                 }}
               >
-                {armed ? 'sure?' : 'YOLO'}
+                {armed ? `sure? ${count}` : 'YOLO'}
               </button>
             </div>
           </div>
