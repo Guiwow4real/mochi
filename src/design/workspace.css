@@ -1253,3 +1253,13 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .side-meter.warn .side-meter-fill { background: var(--warn); }
 .side-meter.bad .side-meter-fill { background: var(--err); }
+
+.thread-empty {
+  margin: 15vh auto 0;
+  max-width: 420px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+.thread-empty p { margin: 0; }
+.thread-empty-sub { margin-top: 6px !important; font-size: 0.75rem; color: var(--text-4); }

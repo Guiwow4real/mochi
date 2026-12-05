@@ -1690,6 +1690,12 @@ export function Workspace() {
                   </div>
                 )
               })}
+              {shown.length === 0 && (
+                <div class="thread-empty">
+                  <p>Nothing here yet.</p>
+                  <p class="thread-empty-sub">Send a prompt below — this session starts empty.</p>
+                </div>
+              )}
               <div ref={endRef} />
             </div>
             {!following && (
