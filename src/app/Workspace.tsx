@@ -461,12 +461,6 @@ export function Workspace() {
   const [plan, setPlan] = useState<PlanEntry[]>([])
   const [planOpen, setPlanOpen] = useState(true)
   const [sideOpen, setSideOpen] = useState(() => readSetting('inspector') !== 'closed')
-  const [attachedPath, setAttachedPath] = useState<string | null>(() => {
-    // the hash is the truth on mount; the module var would carry a stale attachment
-    // across remounts and let another screen's writes land here
-    const params = new URLSearchParams(location.hash.split('?')[1] ?? '')
-    return params.get('session')
-  })
   const [dismissedPermission, setDismissedPermission] = useState<string | null>(null)
   const pendingPermissionIdRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
@@ -658,8 +652,6 @@ export function Workspace() {
   const confirmedLarge = useRef<Set<string>>(new Set())
   const newSessionRef = useRef<string | null>(null)
   const busyRef = useRef(false)
-  /** Latest previewTranscript, callable from listeners registered before it exists. */
-  const previewTranscriptRef = useRef<((path: string) => Promise<unknown>) | null>(null)
   /** Streaming deltas waiting for the next frame, keyed by block kind. */
   const streamBuffers = useRef<Record<'user' | 'assistant' | 'thought', string | undefined>>({
     user: undefined,
@@ -768,42 +760,6 @@ export function Workspace() {
       setStatus('running')
     }).then((fn) => disposers.push(fn))
 
-    // CLI writes the file while this window only watches: merge the new events live
-    listen<{ path: string; events: Array<{ kind: string; text: string }>; reset: boolean }>(
-      'session://append',
-      (event) => {
-        if (busyRef.current) return
-        // instance state only: the module-level attachedSession outlives a remount and
-        // would let a CLI write to a previously-open file hijack this screen
-        const current = previewRow?.path ?? attachedPath
-        if (!current || event.payload.path !== current) return
-        if (event.payload.reset) {
-          void previewTranscriptRef.current?.(current)
-          return
-        }
-        for (const item of event.payload.events) {
-          if (item.kind === 'state') continue
-          if (item.kind === 'tool') {
-            append({
-              kind: 'tool',
-              id: nextId(),
-              name: 'tool',
-              title: item.text.split('\n')[0].slice(0, 72),
-              status: 'completed',
-              output: item.text,
-            })
-            continue
-          }
-          const kind =
-            item.kind === 'user' ? 'user'
-            : item.kind === 'thought' ? 'thought'
-            : item.kind === 'assistant' ? 'assistant'
-            : null
-          if (kind) appendTo(kind as 'user' | 'assistant' | 'thought', item.text)
-        }
-      },
-    ).then((fn) => disposers.push(fn))
-
     listen<{ state: string }>('acp://status', (event) => {
       if (event.payload.state === 'exited') {
         setStatus('exited')
@@ -812,7 +768,7 @@ export function Workspace() {
     }).then((fn) => disposers.push(fn))
 
     return () => disposers.forEach((fn) => fn())
-  }, [append, appendTo, upsertTool, attachedPath, previewRow])
+  }, [append, appendTo, upsertTool])
 
   /** Hands the session to the engine. The agent replays it, so the timeline refills itself. */
   const attach = useCallback(
@@ -836,9 +792,6 @@ export function Workspace() {
         const modeOption = loaded.configOptions?.find((option) => option.id === 'mode')
         if (modeOption?.currentValue) setMode(modeOption.currentValue)
         attachedSession = row.path
-        setAttachedPath(row.path)
-        // the tail follower makes CLI-side appends to THIS file appear live
-        void invoke('session_follow', { path: row.path }).catch(() => {})
         setStatus('ready')
         setConfirmResume(null)
 
@@ -875,7 +828,6 @@ export function Workspace() {
       const row = getSnapshotRows().find((candidate) => candidate.sessionId === actual)
       if (!row) return
       attachedSession = row.path
-      setAttachedPath(row.path)
       if (location.hash !== `#/?session=${encodeURIComponent(row.path)}`) {
         location.hash = `#/?session=${encodeURIComponent(row.path)}`
       }
@@ -1040,13 +992,6 @@ export function Workspace() {
       endBusy('session')
     }
   }, [append])
-
-  // the follower's reset path re-previews by path; adapt the row-shaped signature
-  previewTranscriptRef.current = async (path: string) => {
-    const row = getSnapshotRows().find((candidate) => candidate.path === path)
-    if (row) await previewTranscript(row)
-    return undefined
-  }
 
   /**
    * Live tail of the open session, polled. The CLI writes the same file, so this is what makes
