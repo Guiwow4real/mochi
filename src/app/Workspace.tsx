@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { invoke } from '@tauri-apps/api/core'
-import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
@@ -1548,7 +1548,7 @@ export function Workspace() {
             title={`${cwd} — click to change folder`}
             onClick={async () => {
               try {
-                const picked = await openFolderDialog({
+                const picked = await openDialog({
                   directory: true,
                   multiple: false,
                   title: 'Choose the folder the agent works in',
@@ -1600,7 +1600,23 @@ export function Workspace() {
         />
       </div>
       <div class="cmp-foot">
-        <button class="tool-btn" aria-label="Attach" title="Attach">
+        <button
+          class="tool-btn"
+          aria-label="Attach"
+          title="Attach files — their paths are added to the message"
+          onClick={async () => {
+            try {
+              const picked = await openDialog({ multiple: true, title: 'Attach files' })
+              const list = typeof picked === 'string' ? [picked] : Array.isArray(picked) ? picked : []
+              if (list.length === 0) return
+              const text = list.map((path) => (path.includes(' ') ? `"${path}"` : path)).join(' ')
+              setDraft((current) => (current ? `${current.replace(/\s*$/, '')} ${text}` : text))
+              requestAnimationFrame(() => inputRef.current?.focus())
+            } catch {
+              /* the picker is a Tauri capability; a browser build simply has none */
+            }
+          }}
+        >
           <Icon name="clip" size={14} />
         </button>
         <Menu
