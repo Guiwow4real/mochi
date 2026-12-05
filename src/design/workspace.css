@@ -1339,11 +1339,12 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   color: var(--text-3);
 }
 
-/* the next approval card blinks once as the reader lands on it */
-.approve-flash {
-  animation: approve-flash 0.9s var(--ease-out) 1;
+/* a soft accent ring marks where the reader just landed */
+.approve-flash,
+.find-hit {
+  animation: flash-ring 0.9s var(--ease-out) 1;
 }
-@keyframes approve-flash {
+@keyframes flash-ring {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
   35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-line) 35%, transparent); }
   100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
@@ -1380,12 +1381,4 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .find-close:hover { color: var(--text-1); background: var(--surface-2); }
 .ev-dim { opacity: 0.22; transition: opacity 140ms var(--ease-out); }
 
-/* Enter lands on a match: one soft ring, gone in under a second */
-.find-hit {
-  animation: find-hit 0.85s var(--ease-out) 1;
-}
-@keyframes find-hit {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
-  40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-line) 40%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
-}
+

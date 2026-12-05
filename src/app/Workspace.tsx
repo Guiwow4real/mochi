@@ -1083,6 +1083,11 @@ export function Workspace() {
     writeDraft(memoryKey, draft)
   }, [draft, memoryKey])
 
+  // switching targets swaps the composer's text: each session keeps its own draft
+  useEffect(() => {
+    setDraft(readMemory(memoryKey).draft ?? '')
+  }, [memoryKey])
+
   useEffect(() => {
     busyRef.current = status === 'running' || status === 'starting'
   }, [status])
