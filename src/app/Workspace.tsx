@@ -436,6 +436,13 @@ export function Workspace() {
   const [blocks, setBlocks] = useState<Block[]>([])
   const memoryKey = memoryKeyFor(currentTarget())
   const [draft, setDraft] = useState(() => readMemory(memoryKey).draft)
+  /** Slash commands the engine advertises for this session. */
+  const [commands, setCommands] = useState<
+    Array<{ name: string; description?: string; hint?: string }>
+  >([])
+  const [cmdIndex, setCmdIndex] = useState(0)
+  /** Escape hides the suggestion list without clearing the typed slash token. */
+  const [cmdHidden, setCmdHidden] = useState(false)
   const [usage, setUsage] = useState<Usage | null>(null)
   const [model, setModel] = useState<string>(() => readSetting('model') ?? '')
   const [configOptions, setConfigOptions] = useState<ConfigOption[]>(() => {
@@ -705,6 +712,19 @@ export function Workspace() {
               content: entry.content,
               status: typeof entry.status === 'string' ? entry.status : 'pending',
               priority: typeof entry.priority === 'string' ? entry.priority : undefined,
+            }]
+          }),
+        )
+      } else if (type === 'available_commands_update') {
+        const list = Array.isArray(update.availableCommands) ? update.availableCommands : []
+        setCommands(
+          list.flatMap((entry) => {
+            if (!isRecord(entry) || typeof entry.name !== 'string') return []
+            const input = isRecord(entry.input) ? entry.input : {}
+            return [{
+              name: entry.name,
+              description: typeof entry.description === 'string' ? entry.description : undefined,
+              hint: typeof input.hint === 'string' ? input.hint : undefined,
             }]
           }),
         )
@@ -1111,6 +1131,19 @@ export function Workspace() {
       setStatus('idle')
     }
   }, [append, approval, attach, cwd, status, targetRow])
+
+  /** Leading `/token` in the draft opens the command list; a space ends it. */
+  const slash = /^\/(\S*)$/.exec(draft)
+  const cmdOpen = !!slash && !cmdHidden
+  const cmdQuery = slash ? slash[1].toLowerCase() : ''
+  const cmdList = cmdOpen
+    ? commands.filter((command) => command.name.toLowerCase().startsWith(cmdQuery)).slice(0, 8)
+    : []
+  const completeCommand = (name: string) => {
+    setDraft(`/${name} `)
+    setCmdIndex(0)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
 
   const send = useCallback(async () => {
     setDraft('')
@@ -1547,6 +1580,26 @@ export function Workspace() {
           <span class="spacer" />
         </div>
       )}
+      {cmdOpen && cmdList.length > 0 && (
+        <div class="cmd-pop" role="listbox" aria-label="Commands">
+          {cmdList.map((command, index) => (
+            <button
+              key={command.name}
+              class={`cmd-row${index === Math.min(cmdIndex, cmdList.length - 1) ? ' on' : ''}`}
+              role="option"
+              aria-selected={index === Math.min(cmdIndex, cmdList.length - 1)}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                completeCommand(command.name)
+              }}
+            >
+              <span class="cmd-name">/{command.name}</span>
+              {command.hint && <span class="cmd-hint">{command.hint}</span>}
+              <span class="cmd-desc">{command.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div class="cmp-body">
         <textarea
           class="cmp-input"
@@ -1565,9 +1618,36 @@ export function Workspace() {
           onInput={(e) => {
             const element = e.currentTarget as HTMLTextAreaElement
             setDraft(element.value)
+            setCmdHidden(false)
+            setCmdIndex(0)
             grow(element)
           }}
           onKeyDown={(e) => {
+            if (cmdOpen && cmdList.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setCmdIndex((index) => Math.min(cmdList.length - 1, index + 1))
+                return
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setCmdIndex((index) => Math.max(0, index - 1))
+                return
+              }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                const pick = cmdList[Math.min(cmdIndex, cmdList.length - 1)]
+                if (pick) {
+                  e.preventDefault()
+                  completeCommand(pick.name)
+                  return
+                }
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setCmdHidden(true)
+                return
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               void send()

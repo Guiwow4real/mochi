@@ -42,6 +42,7 @@
 
 /* ── composer (shared) ───────────────────────────────────────────────────── */
 .composer {
+  position: relative;
   border: 1px solid var(--line-mid);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -98,6 +99,47 @@
 .cmp-head .spacer { margin-left: auto; }
 
 .cmp-body { position: relative; }
+
+.cmd-pop {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  z-index: 40;
+  padding: 4px;
+  border: 1px solid var(--line-mid);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-pop);
+  animation: menu-in 140ms var(--ease-out);
+}
+.cmd-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-row.on { background: var(--surface-3); color: var(--text); }
+.cmd-name { font-family: var(--font-mono); color: var(--accent-2); }
+.cmd-hint { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--text-4); }
+.cmd-desc {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-4);
+  font-size: 0.6875rem;
+}
 
 .cmp-input {
   display: block;
