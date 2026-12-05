@@ -515,12 +515,55 @@ export function Shell(props: { children: ComponentChildren }) {
                           <Icon name="file" size={12} />
                           <span class="name">{highlight(sessionLabel(row), needle)}</span>
                           {copiesOf(row.path) > 1 && (
-                            <span
+                            <button
                               class="dup"
-                              title={`${copiesOf(row.path)} files share this title — OMP copies a session when it is resumed past its append limit`}
+                              title={`${copiesOf(row.path)} files share this title — click to list them`}
+                              onClick={(event) => {
+                                event.preventDefault()
+                                event.stopPropagation()
+                                const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                                const same = all
+                                  .filter((group) => group.row.path !== row.path)
+                                  .filter((group) => sessionLabel(group.row) === sessionLabel(row))
+                                setMenu({
+                                  x: rect.left,
+                                  y: rect.bottom + 4,
+                                  title: `${copiesOf(row.path)} copies of "${sessionLabel(row)}"`,
+                                  items: [
+                                    {
+                                      label: 'This one',
+                                      icon: 'check',
+                                      run: () => {
+                                        location.hash = `#/?session=${encodeURIComponent(row.path)}`
+                                      },
+                                    },
+                                    ...same.map((group) => ({
+                                      label: sessionLabel(group.row) === sessionLabel(row)
+                                        ? group.row.modifiedMs
+                                          ? `Other: ${relativeTime(group.row.modifiedMs)}`
+                                          : 'Other copy'
+                                        : group.row.path,
+                                      icon: 'file' as const,
+                                      run: () => {
+                                        location.hash = `#/?session=${encodeURIComponent(group.row.path)}`
+                                      },
+                                    })),
+                                    {
+                                      label: 'Copy all paths',
+                                      icon: 'copy',
+                                      run: () => {
+                                        const paths = all
+                                          .filter((group) => sessionLabel(group.row) === sessionLabel(row))
+                                          .map((group) => group.row.path)
+                                        void navigator.clipboard.writeText(paths.join('\n'))
+                                      },
+                                    },
+                                  ],
+                                })
+                              }}
                             >
                               ×{copiesOf(row.path)}
-                            </span>
+                            </button>
                           )}
                         </a>
                         <span

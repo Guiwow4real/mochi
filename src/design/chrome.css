@@ -796,3 +796,12 @@ button.state:active { filter: brightness(0.96); }
 
 /* a session touched in the last 15 minutes reads as still warm */
 .srow .meta.fresh { color: var(--accent-line); }
+
+/* the ×N badge is now a menu trigger; keep it looking like the old chip */
+button.dup {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
