@@ -453,6 +453,7 @@ export function Workspace() {
   const [following, setFollowing] = useState(true)
   const [runSince, setRunSince] = useState<number | null>(null)
   const [stopping, setStopping] = useState(false)
+  const [copiedError, setCopiedError] = useState<string | null>(null)
   const stoppingRef = useRef(false)
   const prevStatusRef = useRef<RunState>('idle')
   const [unseen, setUnseen] = useState(0)
@@ -1855,6 +1856,20 @@ export function Workspace() {
                             </details>
                           )}
                         </div>
+                        <button
+                          class="ev-error-copy"
+                          title="Copy the full error for a bug report"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(block.text)
+                            setCopiedError(block.id)
+                            window.setTimeout(
+                              () => setCopiedError((id) => (id === block.id ? null : id)),
+                              1600,
+                            )
+                          }}
+                        >
+                          {copiedError === block.id ? 'copied' : 'copy'}
+                        </button>
                       </div>
                     </div>
                   )
