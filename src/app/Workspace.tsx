@@ -1297,7 +1297,7 @@ export function Workspace() {
               ? 'working — press stop to interrupt'
               : dock
                 ? 'Reply, or steer the run…'
-                : 'Describe the task. Use @ to reference files, / for commands.'
+                : 'Describe the task. Enter to send, Shift+Enter for a new line.'
           }
           value={draft}
           aria-label="Message the agent"
