@@ -1431,6 +1431,21 @@ export function Workspace() {
     return { count: tools.length, failed, running, elapsed }
   }, [blocks, clock])
 
+  /** Distinct files the tools mentioned, with a failure flag once any tool touching one failed. */
+  const touchedFiles = useMemo(() => {
+    const seen = new Map<string, { path: string; ok: boolean; count: number }>()
+    for (const block of blocks) {
+      if (block.kind !== 'tool' || !block.locations) continue
+      for (const path of block.locations) {
+        const entry = seen.get(path) ?? { path, ok: true, count: 0 }
+        entry.count += 1
+        if (block.status === 'failed') entry.ok = false
+        seen.set(path, entry)
+      }
+    }
+    return [...seen.values()].sort((a, b) => b.count - a.count).slice(0, 40)
+  }, [blocks])
+
   const settled = blocks.every((block) => block.kind !== 'tool' || block.endedAt || block.startedAt === undefined)
   useEffect(() => {
     if (settled) return
@@ -2377,6 +2392,30 @@ export function Workspace() {
                 </button>
               )}
             </div>
+
+            {touchedFiles.length > 0 && (
+              <div class="side-section">
+                <div class="side-h">
+                  Files
+                  <span class="side-count">{touchedFiles.length}</span>
+                </div>
+                <ul class="side-files">
+                  {touchedFiles.map((file) => {
+                    const relative =
+                      cwd && file.path.startsWith(cwd)
+                        ? file.path.slice(cwd.length).replace(/^[\\/]/, '')
+                        : file.path
+                    return (
+                      <li key={file.path} class={file.ok ? '' : 'bad'} title={file.path}>
+                        <Icon name="file" size={11} />
+                        <span class="name">{relative}</span>
+                        {file.count > 1 && <span class="count">{file.count}</span>}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
 
             {plan.length > 0 && (
               <div class="side-section">
