@@ -303,6 +303,12 @@ svg.icon {
 .srow.child:focus-within .row-more { opacity: 1; pointer-events: auto; }
 .srow .row-more:hover { color: var(--text); }
 
+/* project rows: the count yields to the actions button, same as the timestamp does */
+.srow.project > .meta { transition: opacity 120ms var(--ease-out); }
+.srow.project:hover > .meta,
+.srow.project:focus-within > .meta { opacity: 0; }
+.srow.project .row-more { right: 5px; }
+
 .srow.more {
   height: 1.625rem;
   padding-left: 26px;

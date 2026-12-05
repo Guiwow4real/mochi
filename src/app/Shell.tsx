@@ -366,6 +366,31 @@ export function Shell(props: { children: ComponentChildren }) {
             const isCollapsed =
               collapsed[project.key] ??
               (!isPinned && projectIndex >= 3 && activeProject !== project.key)
+            const showProjectMenu = (x: number, y: number) =>
+              setMenu({
+                x,
+                y,
+                title: project.name,
+                items: [
+                  {
+                    label: 'New session here',
+                    icon: 'plus',
+                    run: () => {
+                      location.hash = `#/?cwd=${encodeURIComponent(project.key)}`
+                    },
+                  },
+                  {
+                    label: pinned.includes(project.key) ? 'Unpin project' : 'Pin project',
+                    icon: 'pin',
+                    run: () => togglePin(project.key),
+                  },
+                  {
+                    label: 'Copy path',
+                    icon: 'copy',
+                    run: () => void navigator.clipboard.writeText(project.key),
+                  },
+                ],
+              })
             return (
             <div key={project.key} class="project-group">
               <div
@@ -373,30 +398,7 @@ export function Shell(props: { children: ComponentChildren }) {
                 style={`--i:${projectIndex + 4}; --hue:${projectHue(project.name)}`}
                 onContextMenu={(event) => {
                   event.preventDefault()
-                  setMenu({
-                    x: event.clientX,
-                    y: event.clientY,
-                    title: project.name,
-                    items: [
-                      {
-                        label: 'New session here',
-                        icon: 'plus',
-                        run: () => {
-                          location.hash = `#/?cwd=${encodeURIComponent(project.key)}`
-                        },
-                      },
-                      {
-                        label: pinned.includes(project.key) ? 'Unpin project' : 'Pin project',
-                        icon: 'pin',
-                        run: () => togglePin(project.key),
-                      },
-                      {
-                        label: 'Copy path',
-                        icon: 'copy',
-                        run: () => void navigator.clipboard.writeText(project.key),
-                      },
-                    ],
-                  })
+                  showProjectMenu(event.clientX, event.clientY)
                 }}
               >
                 <button
@@ -424,6 +426,17 @@ export function Shell(props: { children: ComponentChildren }) {
                   </a>
                 </div>
                 <span class="meta">{project.count}</span>
+                <button
+                  class="row-more"
+                  aria-label={`Actions for ${project.name}`}
+                  title="Actions"
+                  onClick={(event) => {
+                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                    showProjectMenu(rect.right - 8, rect.bottom + 4)
+                  }}
+                >
+                  <Icon name="dots" size={14} />
+                </button>
               </div>
               {!isCollapsed && (() => {
                 const all = dedupe(project.rows)
