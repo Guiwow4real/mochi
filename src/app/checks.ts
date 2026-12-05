@@ -362,14 +362,7 @@ export async function runChecks(): Promise<CheckResult[]> {
   /* ---- S8 title bar pills --------------------------------------------- */
   // the pills live in the real shell, not the fixture; the fixture's chrome is
   // set through chromeStore, so drive the store directly and let the pills render
-  // capture every field the fixture page published, or the restore will drop them
-  const pre = find('.titlebar-path')
-  const savedChrome = {
-    title: find('.titlebar-title')?.textContent ?? 'Workspace',
-    project: pre?.textContent || undefined,
-    subtitle: pre?.getAttribute('title') || undefined,
-    dirty: undefined,
-  }
+  // merge semantics keep the fixture's own fields; only the state fields change
   setChrome({ title: 'Pills probe', state: 'running', since: Date.now() - 65_000 })
   await wait(80)
   const titlebar = find('.titlebar')
@@ -386,7 +379,7 @@ export async function runChecks(): Promise<CheckResult[]> {
     await wait(80)
     const warn = find('button.state.warn', titlebar)
     expect('s8.pill.approval', 'The approval pill is a button that offers the dialog', warn?.textContent?.includes('Approval') ?? false, warn?.textContent?.trim() ?? '', 'Approval')
-    setChrome(savedChrome)
+    setChrome({ title: undefined, state: undefined, since: undefined })
   }
 
   window.__fixtureResults = { scheme, results: [...results] }

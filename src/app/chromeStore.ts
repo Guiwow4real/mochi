@@ -24,8 +24,21 @@ export type Chrome = {
 let chrome: Chrome = { title: 'Workspace' }
 const listeners = new Set<() => void>()
 
-export function setChrome(next: Chrome) {
-  chrome = next
+/**
+ * Merge semantics: a page publishes what it knows and keeps the rest.
+ * The old replace-everything API made every caller re-state fields owned by
+ * another page (a probe that restored title alone silently dropped `project`
+ * and a baseline assertion caught it). `title` stays required — a page that
+ * cannot name itself has a real bug.
+ */
+export function setChrome(next: Partial<Chrome> & { title?: string }) {
+  chrome = { ...chrome, ...next, title: next.title ?? chrome.title }
+  for (const listener of listeners) listener()
+}
+
+/** For probes and teardown: put the store back to a known shape. */
+export function resetChrome(next: Chrome) {
+  chrome = { title: 'Workspace', ...next }
   for (const listener of listeners) listener()
 }
 
