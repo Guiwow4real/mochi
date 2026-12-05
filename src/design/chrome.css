@@ -763,3 +763,9 @@ svg.icon {
   padding: 0 1px;
   margin: 0 -1px;
 }
+
+/* the Tasks section reflects the one run the window is attached to */
+.task-row { cursor: default; }
+.task-row:hover { background: transparent; }
+.task-row .spin { width: 12px; height: 12px; color: var(--accent); flex: none; }
+.task-row .meta { color: var(--text-3); opacity: 1 !important; }

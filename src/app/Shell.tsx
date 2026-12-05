@@ -50,6 +50,7 @@ type MenuState = { x: number; y: number; title: string; items: MenuItem[] } | nu
 export function Shell(props: { children: ComponentChildren }) {
   const chrome = useChrome()
   const busy = useBusyLabel()
+  const working = chrome.state === 'running' || chrome.state === 'approval'
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(-1)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => readCollapsed())
@@ -569,9 +570,19 @@ export function Shell(props: { children: ComponentChildren }) {
           })}
 
           <div class="sb-label">
-            Tasks <span class="count">0</span>
+            Tasks <span class="count">{working ? 1 : 0}</span>
           </div>
-          <div class="empty-note">No running tasks</div>
+          {working ? (
+            <div class="srow child task-row">
+              <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#i-load" />
+              </svg>
+              <span class="name">{chrome.title || 'Current session'}</span>
+              <span class="meta">{chrome.state === 'approval' ? 'needs you' : 'running'}</span>
+            </div>
+          ) : (
+            <div class="empty-note">No running tasks</div>
+          )}
         </nav>
 
         {menu && (
