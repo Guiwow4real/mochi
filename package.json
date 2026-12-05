@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "fixture": "node scripts/fixture-run.mjs",
-    "checks": "node scripts/run-checks.mjs"
+    "checks": "node scripts/run-checks.mjs",
+    "test": "node --test --experimental-strip-types src/app/*.test.mts"
   },
   "dependencies": {
     "@material/material-color-utilities": "0.4.0",
