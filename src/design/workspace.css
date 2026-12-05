@@ -199,10 +199,6 @@
   transition: background var(--md-motion-micro) var(--md-ease-emphasized);
 }
 
-.approval.plan {
-  color: var(--accent-2);
-  background: var(--accent-bg);
-}
 .magnet { will-change: transform; }
 .approval > span {
   min-width: 0;
@@ -1347,11 +1343,31 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   transform: scale(1.12);
 }
 
-/* the toggle keeps one footprint so Plan/Default never shove the toolbar around */
-.approval.mode-toggle {
-  min-width: 60px;
-  justify-content: center;
+/* Mode as two named segments: clicking "Default" means default, not "switch away" */
+.mode-seg {
+  display: inline-flex;
+  align-items: stretch;
+  height: 1.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  overflow: hidden;
 }
+.mode-seg button {
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition:
+    background var(--md-motion-micro) var(--md-ease-emphasized),
+    color var(--md-motion-micro) var(--md-ease-emphasized);
+}
+.mode-seg button + button { border-left: 1px solid var(--line); }
+.mode-seg button:hover { color: var(--text); }
+.mode-seg button.on { background: var(--accent-bg); color: var(--accent-2); }
+.mode-seg button:disabled { opacity: 0.5; cursor: default; }
 
 .effort-ticks {
   display: flex;
