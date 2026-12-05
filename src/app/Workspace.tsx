@@ -1731,7 +1731,14 @@ export function Workspace() {
                 {toolStats && toolStats.elapsed > 0 && (
                   <div><dt>time</dt><dd class="mono">{(toolStats.elapsed / 1000).toFixed(1)}s</dd></div>
                 )}
-                {contextPct !== null && <div><dt>context</dt><dd class="mono">{contextPct}%</dd></div>}
+                {contextPct !== null && (
+                  <div>
+                    <dt>context</dt>
+                    <dd class="mono" title={`${usage?.used.toLocaleString()} of ${usage?.size.toLocaleString()} tokens`}>
+                      {contextPct}%
+                    </dd>
+                  </div>
+                )}
                 {targetRow && (
                   <div>
                     <dt>session</dt>
@@ -1741,8 +1748,25 @@ export function Workspace() {
                     </dd>
                   </div>
                 )}
-                {usage && <div><dt>cost</dt><dd class="mono">{usage.cost.toFixed(3)}</dd></div>}
+                {usage && (
+                  <div>
+                    <dt>cost</dt>
+                    <dd class="mono">{usage.cost.toFixed(3)}{usage.currency ? ` ${usage.currency}` : ''}</dd>
+                  </div>
+                )}
               </dl>
+              {contextPct !== null && (
+                <div
+                  class={`side-meter${contextPct >= 85 ? ' bad' : contextPct >= 60 ? ' warn' : ''}`}
+                  role="meter"
+                  aria-label="Context window used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={contextPct}
+                >
+                  <span class="side-meter-fill" style={`width:${Math.min(100, contextPct)}%`} />
+                </div>
+              )}
               {lastUserText && !busy && lastTurnFailed && (
                 <button
                   class="b ghost side-cta"

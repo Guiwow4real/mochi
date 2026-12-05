@@ -1235,3 +1235,21 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .jump:hover { color: var(--text); border-color: color-mix(in srgb, var(--line-mid) 65%, var(--text-4)); }
 .jump .icon { color: var(--text-3); }
+
+/* context is a budget, not a statistic: one bar, three states */
+.side-meter {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.side-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 200ms var(--ease-out), background 200ms var(--ease-out);
+}
+.side-meter.warn .side-meter-fill { background: var(--warn); }
+.side-meter.bad .side-meter-fill { background: var(--err); }
