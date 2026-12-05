@@ -47,16 +47,19 @@ pub fn set_target(root: &Path, target: &Target, path: Option<&str>) -> Result<()
     Ok(())
 }
 
+/// A partial line longer than this is corruption, not a slow write; drop it.
+const MAX_PENDING: usize = 1 << 20;
+
 struct Cursor {
     path: PathBuf,
     offset: u64,
-    pending: String,
+    pending_bytes: Vec<u8>,
 }
 
 impl Cursor {
     fn new(path: PathBuf) -> Self {
         let offset = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        Self { path, offset, pending: String::new() }
+        Self { path, offset, pending_bytes: Vec::new() }
     }
 }
 
@@ -71,7 +74,7 @@ fn drain(cursor: &mut Cursor) -> (Vec<SessionEvent>, bool) {
     if size < cursor.offset {
         // the session was rewritten or rotated: start over and let the UI rebuild
         cursor.offset = 0;
-        cursor.pending.clear();
+        cursor.pending_bytes.clear();
         reset = true;
     }
     if size == cursor.offset {
@@ -87,29 +90,41 @@ fn drain(cursor: &mut Cursor) -> (Vec<SessionEvent>, bool) {
     }
 
     let mut reader = BufReader::new(file);
-    let mut chunk = String::new();
-    if reader.read_to_string(&mut chunk).is_err() {
+    // read BYTES, not &str: a multibyte character can straddle the read boundary, and
+    // read_to_string would fail the whole tick over one split character
+    let mut chunk = Vec::new();
+    if reader.read_to_end(&mut chunk).is_err() {
         return (Vec::new(), reset);
     }
     cursor.offset = size;
 
-    let mut buffer = std::mem::take(&mut cursor.pending);
-    buffer.push_str(&chunk);
+    let mut buffer = std::mem::take(&mut cursor.pending_bytes);
+    buffer.extend_from_slice(&chunk);
 
     let mut events = Vec::new();
     let mut start = 0usize;
-    for (index, byte) in buffer.bytes().enumerate() {
-        if byte != b'\n' {
+    for (index, byte) in buffer.iter().enumerate() {
+        if *byte != b'\n' {
             continue;
         }
         let line = &buffer[start..index];
         start = index + 1;
-        if line.trim().is_empty() {
+        // an incomplete multibyte tail stays pending; only well-formed lines parse
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        if text.trim().is_empty() {
             continue;
         }
-        events.extend(events_from_line(line));
+        events.extend(events_from_line(text));
     }
-    cursor.pending = buffer[start..].to_string();
+    // cap the carry: a crashed writer's garbage must not grow without bound
+    let carry = &buffer[start..];
+    if carry.len() > MAX_PENDING {
+        cursor.pending_bytes = Vec::new();
+    } else {
+        cursor.pending_bytes = carry.to_vec();
+    }
     (events, reset)
 }
 
