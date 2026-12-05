@@ -63,7 +63,7 @@ type Block =
 type Status = 'idle' | 'starting' | 'ready' | 'running' | 'exited'
 type Usage = { used: number; size: number; cost: number; currency: string }
 type PlanEntry = { content: string; status: string; priority?: string }
-type ConfigOption = { id: string; name?: string; currentValue?: string; options?: Array<{ value: string; name?: string }> }
+type ConfigOption = { id: string; name?: string; currentValue?: string; options?: Array<{ value: string; name?: string; description?: string }> }
 
 let counter = 0
 const nextId = () => `b${++counter}`
@@ -294,7 +294,7 @@ function EffortMenu(props: {
   icon: string
   label: string
   value: string
-  options: Array<{ value: string; name: string }>
+  options: Array<{ value: string; name: string; description?: string }>
   disabled?: boolean
   onOpen?: () => void
   onPick: (value: string) => void
@@ -339,12 +339,12 @@ function EffortMenu(props: {
       </button>
       {open && (
         <div class="menu effort" role="dialog" aria-label={props.label}>
-          <div class="effort-head">
-            <span>{props.label}</span>
-            <span class="effort-value" key={index}>
-              {props.options[index]?.name ?? props.value}
-            </span>
+          <div class="effort-title" key={index}>
+            {props.options[index]?.name ?? props.value}
           </div>
+          {props.options[index]?.description && (
+            <div class="effort-desc">{props.options[index]?.description}</div>
+          )}
           <input
             type="range"
             min={0}
@@ -1321,6 +1321,7 @@ export function Workspace() {
       (configOptions.find((entry) => entry.id === id)?.options ?? []).map((choice) => ({
         value: choice.value,
         name: choice.name ?? choice.value,
+        description: choice.description,
       })),
     [configOptions],
   )
@@ -1644,6 +1645,7 @@ export function Workspace() {
             setDraft(element.value)
             setCmdHidden(false)
             setCmdIndex(0)
+            if (element.value.startsWith('/') && commands.length === 0) void ensureCatalog()
             grow(element)
           }}
           onKeyDown={(e) => {
@@ -1727,7 +1729,7 @@ export function Workspace() {
         />
         {modeOptions.length > 0 && (
           <button
-            class={`approval compact${mode === 'plan' ? ' plan' : ''}`}
+            class={`approval compact mode-toggle${mode === 'plan' ? ' plan' : ''}`}
             aria-pressed={mode === 'plan'}
             title={
               mode === 'plan'
