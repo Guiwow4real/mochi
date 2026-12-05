@@ -338,7 +338,7 @@ function EffortMenu(props: {
         </svg>
       </button>
       {open && (
-        <div class="menu effort">
+        <div class="menu effort" role="dialog" aria-label={props.label}>
           <div class="effort-head">
             <span>{props.label}</span>
             <span class="effort-value">{props.options[index]?.name ?? props.value}</span>
@@ -350,6 +350,7 @@ function EffortMenu(props: {
             step={1}
             value={index}
             aria-label={props.label}
+            aria-valuetext={props.options[index]?.name ?? props.value}
             onInput={(event) => {
               const next = props.options[Number((event.currentTarget as HTMLInputElement).value)]
               if (next) props.onPick(next.value)
