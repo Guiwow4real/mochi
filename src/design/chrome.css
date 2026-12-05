@@ -265,6 +265,43 @@ svg.icon {
 }
 .srow.active .icon { color: var(--accent); }
 .srow.child { padding-left: 26px; }
+.srow.child .row-hit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.srow.child > .meta { transition: opacity 120ms var(--ease-out); }
+.srow.child:hover > .meta,
+.srow.child:focus-within > .meta { opacity: 0; }
+
+/* the row's actions appear over the timestamp on hover, so the row keeps one line */
+.srow .row-more {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  color: var(--text-3);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.srow.child:hover .row-more,
+.srow.child:focus-within .row-more { opacity: 1; pointer-events: auto; }
+.srow .row-more:hover { color: var(--text); }
 
 .srow.more {
   height: 1.625rem;

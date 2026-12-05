@@ -31,6 +31,13 @@ const PATHS: Record<string, JSX.Element> = {
   ),
   chevdown: <path d="M6 9.5l6 6 6-6" />,
   chevright: <path d="M9.5 6l6 6-6 6" />,
+  dots: (
+    <>
+      <circle cx="5.5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="18.5" cy="12" r="1.2" />
+    </>
+  ),
   arrleft: <path d="M19 12H5M11 19l-7-7 7-7" />,
   arrright: <path d="M5 12h14M13 5l7 7-7 7" />,
   help: (

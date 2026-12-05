@@ -44,6 +44,9 @@ let hasEnteredOnce = false
  * search field at the top: a session is one click away, and a click resumes that conversation
  * instead of opening a second list of the same thing.
  */
+type MenuItem = { label: string; icon: string; run: () => void }
+type MenuState = { x: number; y: number; title: string; items: MenuItem[] } | null
+
 export function Shell(props: { children: ComponentChildren }) {
   const chrome = useChrome()
   const busy = useBusyLabel()
@@ -52,7 +55,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => readCollapsed())
   const [pinned, setPinned] = useState<string[]>(() => readPinned())
   const [showAll, setShowAll] = useState<Record<string, boolean>>({})
-  const [context, setContext] = useState<{ key: string; name: string; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<MenuState>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [entering, setEntering] = useState(() => !hasEnteredOnce)
@@ -210,10 +213,10 @@ export function Shell(props: { children: ComponentChildren }) {
   }, [])
 
   useEffect(() => {
-    if (!context) return
-    const close = () => setContext(null)
+    if (!menu) return
+    const close = () => setMenu(null)
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setContext(null)
+      if (event.key === 'Escape') setMenu(null)
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', onKey)
@@ -221,7 +224,7 @@ export function Shell(props: { children: ComponentChildren }) {
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', onKey)
     }
-  }, [context])
+  }, [menu])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -370,7 +373,30 @@ export function Shell(props: { children: ComponentChildren }) {
                 style={`--i:${projectIndex + 4}; --hue:${projectHue(project.name)}`}
                 onContextMenu={(event) => {
                   event.preventDefault()
-                  setContext({ key: project.key, name: project.name, x: event.clientX, y: event.clientY })
+                  setMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    title: project.name,
+                    items: [
+                      {
+                        label: 'New session here',
+                        icon: 'plus',
+                        run: () => {
+                          location.hash = `#/?cwd=${encodeURIComponent(project.key)}`
+                        },
+                      },
+                      {
+                        label: pinned.includes(project.key) ? 'Unpin project' : 'Pin project',
+                        icon: 'pin',
+                        run: () => togglePin(project.key),
+                      },
+                      {
+                        label: 'Copy path',
+                        icon: 'copy',
+                        run: () => void navigator.clipboard.writeText(project.key),
+                      },
+                    ],
+                  })
                 }}
               >
                 <button
@@ -409,27 +435,104 @@ export function Shell(props: { children: ComponentChildren }) {
                   <div key={`${project.key}-${bucket.label || 'all'}`}>
                     {bucket.label && <div class="srow day">{bucket.label}</div>}
                     {bucket.rows.map((row) => (
-                      <a
+                      <div
                         key={row.path}
                         style={`--i:${projectIndex + 5}`}
                         class={`srow child${activeSession === row.path ? ' active' : ''}${
                           cursor >= 0 && flat[cursor]?.path === row.path ? ' cursor' : ''
                         }`}
-                        href={`#/?session=${encodeURIComponent(row.path)}`}
-                        title={row.cwd ?? row.path}
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          setMenu({
+                            x: event.clientX,
+                            y: event.clientY,
+                            title: sessionLabel(row),
+                            items: [
+                              {
+                                label: 'Continue',
+                                icon: 'arrright',
+                                run: () => {
+                                  location.hash = `#/?session=${encodeURIComponent(row.path)}`
+                                },
+                              },
+                              ...(row.cwd
+                                ? [
+                                    {
+                                      label: 'New session here',
+                                      icon: 'plus',
+                                      run: () => {
+                                        location.hash = `#/?cwd=${encodeURIComponent(row.cwd!)}`
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: 'Copy path',
+                                icon: 'copy',
+                                run: () => void navigator.clipboard.writeText(row.path),
+                              },
+                            ],
+                          })
+                        }}
                       >
-                        <Icon name="file" size={12} />
-                        <span class="name">{highlight(sessionLabel(row), needle)}</span>
-                        {copiesOf(row.path) > 1 && (
-                          <span
-                            class="dup"
-                            title={`${copiesOf(row.path)} files share this title — OMP copies a session when it is resumed past its append limit`}
-                          >
-                            ×{copiesOf(row.path)}
-                          </span>
-                        )}
+                        <a
+                          class="row-hit"
+                          href={`#/?session=${encodeURIComponent(row.path)}`}
+                          title={row.cwd ?? row.path}
+                        >
+                          <Icon name="file" size={12} />
+                          <span class="name">{highlight(sessionLabel(row), needle)}</span>
+                          {copiesOf(row.path) > 1 && (
+                            <span
+                              class="dup"
+                              title={`${copiesOf(row.path)} files share this title — OMP copies a session when it is resumed past its append limit`}
+                            >
+                              ×{copiesOf(row.path)}
+                            </span>
+                          )}
+                        </a>
                         <span class="meta">{relativeTime(row.modifiedMs)}</span>
-                      </a>
+                        <button
+                          class="row-more"
+                          aria-label={`Actions for ${sessionLabel(row)}`}
+                          title="Actions"
+                          onClick={(event) => {
+                            const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                            setMenu({
+                              x: rect.right - 8,
+                              y: rect.bottom + 4,
+                              title: sessionLabel(row),
+                              items: [
+                                {
+                                  label: 'Continue',
+                                  icon: 'arrright',
+                                  run: () => {
+                                    location.hash = `#/?session=${encodeURIComponent(row.path)}`
+                                  },
+                                },
+                                ...(row.cwd
+                                  ? [
+                                      {
+                                        label: 'New session here',
+                                        icon: 'plus',
+                                        run: () => {
+                                          location.hash = `#/?cwd=${encodeURIComponent(row.cwd!)}`
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  label: 'Copy path',
+                                  icon: 'copy',
+                                  run: () => void navigator.clipboard.writeText(row.path),
+                                },
+                              ],
+                            })
+                          }}
+                        >
+                          <Icon name="dots" size={14} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 ))
@@ -458,44 +561,27 @@ export function Shell(props: { children: ComponentChildren }) {
           <div class="empty-note">No running tasks</div>
         </nav>
 
-        {context && (
+        {menu && (
           <div
             class="ctx"
-            style={`left:${context.x}px; top:${context.y}px`}
+            style={`left:${menu.x}px; top:${menu.y}px`}
             role="menu"
             onMouseDown={(event) => event.stopPropagation()}
           >
-            <div class="ctx-head">{context.name}</div>
-            <button
-              role="menuitem"
-              onClick={() => {
-                location.hash = `#/?cwd=${encodeURIComponent(context.key)}`
-                setContext(null)
-              }}
-            >
-              <Icon name="plus" size={12} />
-              New session here
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                togglePin(context.key)
-                setContext(null)
-              }}
-            >
-              <Icon name="pin" size={12} />
-              {pinned.includes(context.key) ? 'Unpin' : 'Pin'}
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                void navigator.clipboard.writeText(context.key)
-                setContext(null)
-              }}
-            >
-              <Icon name="copy" size={12} />
-              Copy path
-            </button>
+            <div class="ctx-head">{menu.title}</div>
+            {menu.items.map((item) => (
+              <button
+                key={item.label}
+                role="menuitem"
+                onClick={() => {
+                  item.run()
+                  setMenu(null)
+                }}
+              >
+                <Icon name={item.icon} size={12} />
+                {item.label}
+              </button>
+            ))}
           </div>
         )}
 
