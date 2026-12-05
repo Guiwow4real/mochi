@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize, Clone)]
@@ -16,6 +16,9 @@ struct ChangedPayload {
 /// Debounce window: OMP writes a session file in bursts (one line per record), and Windows
 /// fires several events per burst. 250 ms collapses a burst into one re-scan.
 const DEBOUNCE: Duration = Duration::from_millis(250);
+/// A burst must flush at latest after this long even if events keep trickling in, so a
+/// session that writes steadily cannot starve its own live updates.
+const MAX_WAIT: Duration = Duration::from_millis(700);
 
 /// Watches the sessions tree and emits `index://changed` once per burst.
 /// The watcher is moved into the thread so it outlives this call.
@@ -39,18 +42,34 @@ pub fn spawn_watcher(app: AppHandle, root: PathBuf) -> Result<(), String> {
     std::thread::spawn(move || {
         let _watcher = watcher; // kept alive for the thread's lifetime
         let mut pending: BTreeSet<String> = BTreeSet::new();
+        let mut oldest: Option<Instant> = None;
 
         loop {
             match rx.recv_timeout(DEBOUNCE) {
                 Ok(Ok(Event { paths, .. })) => {
                     for path in paths {
                         if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                            if oldest.is_none() {
+                                oldest = Some(Instant::now());
+                            }
                             pending.insert(path.display().to_string());
+                        }
+                    }
+                    // steady writers must not hold their updates hostage: flush on age
+                    if let Some(start) = oldest {
+                        if start.elapsed() >= MAX_WAIT && !pending.is_empty() {
+                            let paths: Vec<String> = std::mem::take(&mut pending).into_iter().collect();
+                            oldest = None;
+                            let _ = app.emit(
+                                "index://changed",
+                                ChangedPayload { count: paths.len(), paths },
+                            );
                         }
                     }
                 }
                 Ok(Err(_)) => {}
                 Err(RecvTimeoutError::Timeout) => {
+                    oldest = None;
                     if pending.is_empty() {
                         continue;
                     }
