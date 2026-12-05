@@ -1338,3 +1338,13 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   font-size: 0.72rem;
   color: var(--text-3);
 }
+
+/* the next approval card blinks once as the reader lands on it */
+.approve-flash {
+  animation: approve-flash 0.9s var(--ease-out) 1;
+}
+@keyframes approve-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
+  35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-line) 35%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-line) 0%, transparent); }
+}

@@ -1035,6 +1035,24 @@ export function Workspace() {
         setBlocks((list) =>
           list.map((b) => (b.kind === 'permission' && b.id === block.id ? { ...b, answered: optionId } : b)),
         )
+        // more approvals queued? walk the reader to the next one instead of leaving them to hunt
+        requestAnimationFrame(() => {
+          const scope = eventsRef.current
+          if (!scope) return
+          const cards = Array.from(scope.querySelectorAll<HTMLElement>('.approve:not(.done)'))
+          if (cards.length === 0) return
+          const target = cards[0]
+          const rect = target.getBoundingClientRect()
+          const visible = rect.top >= 0 && rect.bottom <= scope.clientHeight
+          if (visible) {
+            const input = inputRef.current
+            input?.focus()
+            return
+          }
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          target.classList.add('approve-flash')
+          window.setTimeout(() => target.classList.remove('approve-flash'), 1200)
+        })
       } catch (e) {
         append({ kind: 'error', id: nextId(), text: String(e) })
       }
