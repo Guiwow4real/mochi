@@ -248,7 +248,14 @@ export function CommandPalette(props: {
     if (props.open) { setQuery(''); setActive(0) }
   }, [props.open])
 
-  const matches = props.items.filter((i) => i.label.toLowerCase().includes(query.toLowerCase()))
+  // search the whole palette row, not just the label: "ctrl n" finds New session and
+  // "action" narrows to the action group
+  const needle = query.trim().toLowerCase()
+  const matches = props.items.filter((i) =>
+    needle === ''
+      ? true
+      : [i.label, i.group, i.hint ?? ''].some((field) => field.toLowerCase().includes(needle)),
+  )
   const visible = matches.slice(0, 8)
 
   return (
