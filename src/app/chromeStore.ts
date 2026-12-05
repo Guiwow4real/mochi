@@ -14,6 +14,8 @@ export type Chrome = {
   state?: RunState
   /** when the current run started, so the title bar can count */
   since?: number
+  /** the stop was requested and the engine has not confirmed it yet */
+  stopping?: boolean
   dirty?: boolean
 }
 

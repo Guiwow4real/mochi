@@ -452,6 +452,8 @@ export function Workspace() {
   const stickRef = useRef(true)
   const [following, setFollowing] = useState(true)
   const [runSince, setRunSince] = useState<number | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const stoppingRef = useRef(false)
   const prevStatusRef = useRef<RunState>('idle')
   const [unseen, setUnseen] = useState(0)
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>(() =>
@@ -1008,10 +1010,20 @@ export function Workspace() {
   }, [draft, sendText])
 
   const stop = useCallback(async () => {
+    if (stoppingRef.current) return
+    stoppingRef.current = true
+    setStopping(true)
+    // the engine usually answers in a frame or two; this only stops a stuck pill
+    const failsafe = window.setTimeout(() => {
+      stoppingRef.current = false
+      setStopping(false)
+    }, 5000)
     try {
       await invoke('acp_cancel')
     } catch {
       /* the turn may already be over */
+    } finally {
+      window.clearTimeout(failsafe)
     }
   }, [])
 
@@ -1462,7 +1474,11 @@ export function Workspace() {
   useEffect(() => {
     if (runState === 'running' && prevStatusRef.current !== 'running') setRunSince(Date.now())
     // approval pauses a run without ending it: the clock keeps counting through the wait
-    if (runState === 'idle' || runState === 'done' || runState === 'error') setRunSince(null)
+    if (runState === 'idle' || runState === 'done' || runState === 'error') {
+      setRunSince(null)
+      stoppingRef.current = false
+      setStopping(false)
+    }
     prevStatusRef.current = runState
   }, [runState])
 
@@ -1473,8 +1489,9 @@ export function Workspace() {
       subtitle: cwd,
       state: runState,
       since: runSince ?? undefined,
+      stopping,
     })
-  }, [started, sessionTitle, project, cwd, runState, runSince])
+  }, [started, sessionTitle, project, cwd, runState, runSince, stopping])
 
   const renderTool = (block: Extract<Block, { kind: 'tool' }>) => {
                   const open =
