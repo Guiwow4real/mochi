@@ -57,6 +57,12 @@ export function Shell(props: { children: ComponentChildren }) {
   const [pinned, setPinned] = useState<string[]>(() => readPinned())
   const [showAll, setShowAll] = useState<Record<string, boolean>>({})
   const [menu, setMenu] = useState<MenuState>(null)
+  // timestamps are pure derivations; a heartbeat re-derives them as minutes pass
+  const [, setClockTick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [newOpen, setNewOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [entering, setEntering] = useState(() => !hasEnteredOnce)
