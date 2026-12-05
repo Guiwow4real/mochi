@@ -2,9 +2,10 @@ import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import { Icon, IconSprite } from './icons'
+import { CommandPalette } from './controls'
 import { TitleBar } from './TitleBar'
 import { dayGroups, relativeTime, sessionLabel } from './sessionMeta'
-import { useSessionStore } from './sessionStore'
+import { ensureIndex, invalidate, useSessionStore } from './sessionStore'
 import { readCollapsed, readPinned, writeCollapsed, writePinned } from './memory'
 import { useChrome } from './chromeStore'
 import { useBusyLabel } from './busy'
@@ -12,7 +13,6 @@ import { mark } from './diag'
 
 export type RunState = 'idle' | 'running' | 'approval' | 'done' | 'error'
 
-/** A muted, stable hue per project name: colour as identity, never as decoration. */
 /** First match of the query in a label, so a search shows why a row is in the list. */
 function highlight(text: string, needle: string) {
   if (!needle) return text
@@ -27,6 +27,7 @@ function highlight(text: string, needle: string) {
   )
 }
 
+/** A muted, stable hue per project name: colour as identity, never as decoration. */
 function projectHue(name: string): number {
   let hash = 0
   for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) % 360
@@ -53,6 +54,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const [showAll, setShowAll] = useState<Record<string, boolean>>({})
   const [context, setContext] = useState<{ key: string; name: string; x: number; y: number } | null>(null)
   const [newOpen, setNewOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [entering, setEntering] = useState(() => !hasEnteredOnce)
   useEffect(() => {
     hasEnteredOnce = true
@@ -229,12 +231,50 @@ export function Shell(props: { children: ComponentChildren }) {
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        document.querySelector<HTMLInputElement>('.sb-search input')?.focus()
+        setPaletteOpen(true)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // the composer's Commands button lives in another component; one event keeps the wiring visible
+  useEffect(() => {
+    const open = () => setPaletteOpen(true)
+    window.addEventListener('mochi:palette', open)
+    return () => window.removeEventListener('mochi:palette', open)
+  }, [])
+
+  const paletteItems = useMemo(
+    () => [
+      { id: 'new-session', label: 'New session', group: 'Action' },
+      { id: 'settings', label: 'Settings', group: 'Action' },
+      { id: 'reindex', label: 'Rescan sessions', group: 'Action' },
+      ...rows.map((row) => ({
+        id: `session:${row.path}`,
+        label: sessionLabel(row),
+        group: 'Session',
+      })),
+    ],
+    [rows],
+  )
+
+  const pickPalette = (id: string) => {
+    setPaletteOpen(false)
+    if (id === 'new-session') return setNewOpen(true)
+    if (id === 'settings') {
+      location.hash = '#/settings'
+      return
+    }
+    if (id === 'reindex') {
+      invalidate()
+      void ensureIndex(true)
+      return
+    }
+    if (id.startsWith('session:')) {
+      location.hash = `#/?session=${encodeURIComponent(id.slice('session:'.length))}`
+    }
+  }
 
   return (
     <div class="app">
@@ -477,6 +517,14 @@ export function Shell(props: { children: ComponentChildren }) {
           <span>{busy}</span>
         </div>
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        items={paletteItems}
+        onPick={pickPalette}
+        onClose={() => setPaletteOpen(false)}
+        emptyHint="No matching session or action"
+      />
 
       <main class="main">
         <TitleBar

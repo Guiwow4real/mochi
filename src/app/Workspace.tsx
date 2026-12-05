@@ -1293,7 +1293,12 @@ export function Workspace() {
             onPick={(value) => void pickConfig('thinking', value)}
           />
         )}
-        <button class="tool-btn" aria-label="Commands" title="Commands">
+        <button
+          class="tool-btn"
+          aria-label="Commands"
+          title="Commands (Ctrl K)"
+          onClick={() => window.dispatchEvent(new CustomEvent('mochi:palette'))}
+        >
           <Icon name="terminal" size={14} />
         </button>
         {dock && (

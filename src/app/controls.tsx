@@ -233,6 +233,8 @@ export function CommandPalette(props: {
   items: Array<{ id: string; label: string; group: string }>
   onPick: (id: string) => void
   onClose: () => void
+  /** What the list says when nothing matches; the fixture teaches prompts, the shell navigates. */
+  emptyHint?: string
 }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -287,7 +289,9 @@ export function CommandPalette(props: {
             <span class="palette-group">{item.group}</span>
           </li>
         ))}
-        {visible.length === 0 && <li class="palette-empty">No match — press Enter to send as a prompt</li>}
+        {visible.length === 0 && (
+          <li class="palette-empty">{props.emptyHint ?? 'No match — press Enter to send as a prompt'}</li>
+        )}
       </ul>
     </dialog>
   )
