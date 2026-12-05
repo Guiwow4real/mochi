@@ -61,8 +61,15 @@ svg.icon {
   align-items: center;
   gap: 7px;
   margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   -webkit-app-region: drag;
 }
+.brand:hover .brand-name { color: var(--text); }
+.brand:active { transform: translateY(0.5px); }
 
 .brand-mark {
   width: 18px;

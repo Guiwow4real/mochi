@@ -1622,15 +1622,19 @@ export function Workspace() {
           onPick={(value) => void pickModel(value)}
         />
         {modeOptions.length > 0 && (
-          <Menu
-            icon="branch"
-            label="Mode"
-            compact
-            value={mode}
-            options={modeOptions}
+          <button
+            class={`approval compact${mode === 'plan' ? ' plan' : ''}`}
+            aria-pressed={mode === 'plan'}
+            title={
+              mode === 'plan'
+                ? 'Plan mode: read-only planning. Click for Default'
+                : 'Default mode. Click for Plan'
+            }
             disabled={busy}
-            onPick={(value) => void pickConfig('mode', value)}
-          />
+            onClick={() => void pickConfig('mode', mode === 'plan' ? 'default' : 'plan')}
+          >
+            <span>{mode === 'plan' ? 'Plan' : 'Default'}</span>
+          </button>
         )}
         {thinkingOptions.length > 0 && (
           <EffortMenu

@@ -35,11 +35,15 @@ export function magnetize(element: HTMLElement, strength = 4) {
     const dy = (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2)
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
+      // follow the pointer without lag: no transition while it is being tracked
+      element.style.transition = 'none'
       element.style.transform = `translate(${(dx * strength).toFixed(1)}px, ${(dy * strength).toFixed(1)}px)`
     })
   }
   const reset = () => {
     cancelAnimationFrame(frame)
+    // a spring back reads as the little magnet letting go; a snap reads as a glitch
+    element.style.transition = 'transform 320ms cubic-bezier(.34, 1.56, .64, 1)'
     element.style.transform = ''
   }
   element.addEventListener('pointermove', move)

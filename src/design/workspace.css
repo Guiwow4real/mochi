@@ -51,8 +51,10 @@
     box-shadow var(--md-motion-micro) var(--md-ease-emphasized);
 }
 .composer:focus-within {
-  border-color: var(--line-strong);
-  box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-bg);
+  border-color: var(--accent-line);
+  box-shadow:
+    0 0 0 1px var(--accent-line),
+    0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 /* the field inherits the composer's ring; its own 2px outline drew a sharp rectangle */
@@ -155,6 +157,11 @@
   transition: background var(--md-motion-micro) var(--md-ease-emphasized);
 }
 
+.approval.plan {
+  color: var(--accent-2);
+  background: var(--accent-bg);
+}
+.magnet { will-change: transform; }
 .approval > span {
   min-width: 0;
   max-width: 20ch;

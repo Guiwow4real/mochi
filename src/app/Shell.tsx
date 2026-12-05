@@ -276,10 +276,10 @@ export function Shell(props: { children: ComponentChildren }) {
 
       <aside class={`sidebar${entering ? ' entering' : ''}`}>
         <div class="sb-top">
-          <div class="brand">
+          <button class="brand" title="Home" onClick={newSession}>
             <Icon name="mark" size={16} />
             <span class="brand-name">Mochi</span>
-          </div>
+          </button>
           <div class="win-nav">
             <button class="wbtn" aria-label="Back" title="Back" onClick={() => history.back()}>
               <Icon name="arrleft" size={14} />
