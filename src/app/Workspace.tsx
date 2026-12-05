@@ -1107,11 +1107,27 @@ export function Workspace() {
     const text = raw.trim()
     if (!text || !isTauri) return
     try {
-      if (targetRow && attachedSession !== targetRow.path) {
+      if (targetRow && (attachedSession !== targetRow.path || status === 'exited')) {
+        // a crashed engine is respawned inside attach, and the conversation reloads
         await attach(targetRow, blocks.length > 0)
       } else if (newSessionRef.current !== null && status !== 'running') {
-        // reuse the session created when the catalogue was opened
+        // reuse the session created when the catalogue was opened; if the engine died
+        // since, acp_start reaps it and the replacement needs its own session
         setStatus('starting')
+        const info = await invoke<{ sessionId?: string | null }>('acp_start', { approval })
+        if (!info.sessionId) {
+          const session = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
+            'acp_new',
+            { cwd },
+          )
+          setConfigOptions(session.configOptions ?? [])
+          writeSetting('config', JSON.stringify(session.configOptions ?? []))
+          await applyStored(session.configOptions ?? [])
+          const modelOption = session.configOptions?.find((option) => option.id === 'model')
+          if (modelOption?.currentValue) setModel(modelOption.currentValue)
+          const modeOption = session.configOptions?.find((option) => option.id === 'mode')
+          if (modeOption?.currentValue) setMode(modeOption.currentValue)
+        }
       } else if (status === 'idle' || status === 'exited') {
         setStatus('starting')
         await invoke('acp_start', { approval })
