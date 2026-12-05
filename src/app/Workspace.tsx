@@ -1448,8 +1448,20 @@ export function Workspace() {
         <span class="spacer" />
         {!dock && <span class="kbd">Enter</span>}
         {busy ? (
-          <button class="send ready" aria-label="Stop" title="Stop" onClick={() => void stop()}>
-            <Icon name="stop" size={14} />
+          <button
+            class={`send ready${stopping ? ' stopping' : ''}`}
+            aria-label={stopping ? 'Stopping' : 'Stop'}
+            title={stopping ? 'Waiting for the engine to stop…' : 'Stop'}
+            disabled={stopping}
+            onClick={() => void stop()}
+          >
+            {stopping ? (
+              <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#i-load" />
+              </svg>
+            ) : (
+              <Icon name="stop" size={14} />
+            )}
           </button>
         ) : (
           <button

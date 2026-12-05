@@ -1309,3 +1309,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .thread-empty p { margin: 0; }
 .thread-empty-sub { margin-top: 6px !important; font-size: 0.75rem; color: var(--text-4); }
+
+/* the stop button keeps its place while the engine confirms */
+.send.stopping { cursor: progress; opacity: 0.75; }
+.send.stopping .spin { width: 14px; height: 14px; }
