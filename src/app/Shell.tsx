@@ -46,6 +46,12 @@ let hasEnteredOnce = false
 type MenuItem = { label: string; icon: string; run: () => void }
 type MenuState = { x: number; y: number; title: string; items: MenuItem[] } | null
 
+/** New session = the launch screen, even when the app is already showing it. */
+function newSession() {
+  location.hash = '#/'
+  window.dispatchEvent(new Event('mochi:new-session'))
+}
+
 export function Shell(props: { children: ComponentChildren }) {
   const chrome = useChrome()
   const busy = useBusyLabel()
@@ -187,7 +193,7 @@ export function Shell(props: { children: ComponentChildren }) {
       if (event.ctrlKey && event.key.toLowerCase() === 'n') {
         // "New session" means the launch screen: the same hero the app opens on
         event.preventDefault()
-        location.hash = '#/'
+        newSession()
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -204,6 +210,7 @@ export function Shell(props: { children: ComponentChildren }) {
     window.addEventListener('mochi:palette', open)
     return () => window.removeEventListener('mochi:palette', open)
   }, [])
+
 
   const paletteItems = useMemo(
     () => [
@@ -231,7 +238,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const pickPalette = (id: string) => {
     setPaletteOpen(false)
     if (id === 'new-session') {
-      location.hash = '#/'
+      newSession()
       return
     }
     if (id === 'settings') {
@@ -318,7 +325,7 @@ export function Shell(props: { children: ComponentChildren }) {
             class="nav-item"
             onClick={() => {
               mark('new-session-click', { visibility: document.visibilityState, rows: rows.length })
-              location.hash = '#/'
+              newSession()
             }}
           >
             <Icon name="plus" size={14} />

@@ -31,10 +31,14 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 const root = document.getElementById('root')
 if (!root) throw new Error('#root missing')
 
+/** Bumped by "New session" so pressing it on the start page still rebuilds it. */
+let routeEpoch = 0
+
 /** Chat is the product; settings and the design fixture are separate pages. */
 function Routed() {
   if (location.hash.startsWith('#/settings')) return <Settings />
-  return <Workspace key={location.hash} />
+  // the epoch makes `#/` a valid remount target when the hash itself is unchanged
+  return <Workspace key={`${location.hash}#${routeEpoch}`} />
 }
 
 /**
@@ -59,6 +63,12 @@ async function renderRoute() {
 watchLongTasks()
 void renderRoute()
 window.addEventListener('hashchange', () => void renderRoute())
+// "New session" from the sidebar, Ctrl N or the palette: same launch screen, fresh even
+// when the app is already showing it
+window.addEventListener('mochi:new-session', () => {
+  routeEpoch += 1
+  void renderRoute()
+})
 
 // Paint instrumentation, off by default: it rewrites the window title, which is visible in
 // the taskbar. Build with VITE_PAINT_TITLE=1 (or `?measure` in dev) to enable measurement.
