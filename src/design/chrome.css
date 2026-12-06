@@ -441,6 +441,11 @@ svg.icon {
   color: color-mix(in srgb, hsl(var(--hue, 220) 58% 64%) 82%, var(--text-2) 18%);
 }
 .srow.project.active .project-link > .icon { color: var(--accent); }
+/* the project is context, the session is the selection: don't stack two full highlights */
+.srow.project.active { background: transparent; }
+.srow.project.active::before { display: none; }
+.srow.project.active .project-link .name { color: var(--accent); }
+.srow.project.active:hover { background: var(--surface-2); }
 
 .srow.project .pin {
   position: absolute;
@@ -573,7 +578,7 @@ svg.icon {
 /* the fixture measures these two against one baseline */
 .titlebar-title { color: var(--text); font-weight: 500; font-size: 0.8125rem; }
 .tb-note {
-  color: var(--text-4);
+  color: var(--text-3);
   font-size: 0.75rem;
   font-family: var(--font-mono);
   white-space: nowrap;

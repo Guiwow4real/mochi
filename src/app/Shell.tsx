@@ -93,6 +93,12 @@ export function Shell(props: { children: ComponentChildren }) {
   const params = new URLSearchParams(hash.split('?')[1] ?? '')
   const activeProject = params.get('project')
   const activeSession = params.get('session')
+  const activeRow = useMemo(
+    () => (activeSession ? rows.find((row) => row.path === activeSession) : undefined),
+    [activeSession, rows],
+  )
+  // a session route has no `project` param; derive it so the folder stays highlighted
+  const activeProjectKey = activeProject ?? (activeRow ? (activeRow.cwd ?? activeRow.dir) : null)
   const openTabs = useTabs()
 
   // a session opened by any route (sidebar, recent, Continue, palette) earns a tab
@@ -176,18 +182,18 @@ export function Shell(props: { children: ComponentChildren }) {
 
   // a collapsed folder that contains the session you just opened must not hide it
   useEffect(() => {
-    if (!activeProject) return
+    if (!activeProjectKey) return
     setCollapsed((previous) => {
-      if (!previous[activeProject]) return previous
-      const next = { ...previous, [activeProject]: false }
+      if (!previous[activeProjectKey]) return previous
+      const next = { ...previous, [activeProjectKey]: false }
       writeCollapsed(next)
       return next
     })
-  }, [activeProject])
+  }, [activeProjectKey])
 
   useEffect(() => {
     navRef.current?.querySelector('.srow.active')?.scrollIntoView({ block: 'nearest' })
-  }, [activeSession, activeProject])
+  }, [activeSession, activeProjectKey])
 
 
   useEffect(() => {
@@ -392,7 +398,7 @@ export function Shell(props: { children: ComponentChildren }) {
             // default: pinned rows and the first three projects open, the rest folded
             const isCollapsed =
               collapsed[project.key] ??
-              (!isPinned && projectIndex >= 3 && activeProject !== project.key)
+              (!isPinned && projectIndex >= 3 && activeProjectKey !== project.key)
             const showProjectMenu = (x: number, y: number) =>
               setMenu({
                 x,
@@ -421,7 +427,7 @@ export function Shell(props: { children: ComponentChildren }) {
             return (
             <div key={project.key} class="project-group">
               <div
-                class={`srow project${activeProject === project.key ? ' active' : ''}`}
+                class={`srow project${activeProjectKey === project.key ? ' active' : ''}`}
                 style={`--i:${projectIndex + 4}; --hue:${projectHue(project.name)}`}
                 onContextMenu={(event) => {
                   event.preventDefault()
@@ -591,7 +597,7 @@ export function Shell(props: { children: ComponentChildren }) {
                 >
                   <Icon name={showAll[project.key] ? 'chevdown' : 'chevright'} size={12} />
                   <span class="name">
-                    {showAll[project.key] ? 'Show less' : `Show all ${project.rows.length}`}
+                    {showAll[project.key] ? 'Show less' : `Show ${project.rows.length - 3} more`}
                   </span>
                 </button>
               )}

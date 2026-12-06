@@ -1989,7 +1989,7 @@ export function Workspace() {
             <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
               <use href="#i-load" />
             </svg>
-            Resuming {sessionLabel(targetRow)}…
+            Resuming “{sessionLabel(targetRow)}”…
           </div>
           {composer(false)}
         </div>
