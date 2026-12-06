@@ -170,6 +170,9 @@ export function ExtensionEditor(props: {
         <h2 id="ext-dialog-title">
           {item ? 'Edit' : 'New'} {TITLE[kind]}
         </h2>
+        <button class="dialog-x" aria-label="Close" title="Close (Esc)" onClick={close}>
+          <Icon name="x" size={14} />
+        </button>
       </div>
 
       <div class="dialog-body ext-form">

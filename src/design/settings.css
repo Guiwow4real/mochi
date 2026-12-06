@@ -113,5 +113,9 @@
 }
 
 /* YOLO needs a second click inside 4s; the armed state says so in plain text */
+.seg button.yolo.on:not(.armed) {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface-3));
+}
 .seg .yolo.armed { color: var(--err); border-color: var(--err); }
 .seg .yolo.armed.on { background: var(--err-container, var(--err)); }

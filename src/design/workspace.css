@@ -184,7 +184,7 @@
   outline: none;
   resize: none;
 }
-.cmp-input::placeholder { color: var(--text-4); }
+.cmp-input::placeholder { color: var(--text-3); }
 
 .cmp-foot {
   display: flex;
@@ -1300,6 +1300,21 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+.dialog-head .dialog-x {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.dialog-head .dialog-x:hover { background: var(--surface-3); color: var(--text); }
+.dialog-head .dialog-x .icon { color: inherit; }
 .dialog-lead {
   margin: 0 0 8px;
   color: var(--text);
