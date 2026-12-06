@@ -520,7 +520,6 @@ export function Shell(props: { children: ComponentChildren }) {
                           title={`${sessionLabel(row)} — ${row.cwd ?? row.path}`}
                         >
                           <SessionDot state={runStates[row.path]} />
-                          <Icon name="file" size={12} />
                           <span class="name">{highlight(sessionLabel(row), needle)}</span>
                         </a>
                         <span

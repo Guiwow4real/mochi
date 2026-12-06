@@ -247,7 +247,7 @@ svg.icon {
 .srow .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .srow .meta {
   margin-left: auto;
-  min-width: 26px;
+  min-width: 24px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -277,7 +277,7 @@ svg.icon {
 .srow.child .row-hit {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -422,7 +422,14 @@ svg.icon {
   text-decoration: none;
   border-radius: var(--r-sm);
 }
-.srow.project .project-link .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow.project .project-link .name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
 .srow.project .project-link .meta { margin-left: auto; min-width: 26px; text-align: right; flex: none; }
 
 /* each project carries a stable, muted hue on its folder glyph: scannable, still graphite */

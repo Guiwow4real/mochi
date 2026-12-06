@@ -285,6 +285,11 @@ button:not(:disabled):active,
   border-radius: 50%;
   background: var(--text-4);
 }
+.sdot[data-state='idle']::before {
+  width: 4px;
+  height: 4px;
+  opacity: 0.55;
+}
 .sdot::after {
   content: '';
   position: absolute;
@@ -405,19 +410,19 @@ button:not(:disabled):active,
   grid-template-columns: repeat(5, minmax(0, 1fr));
   border-top: 1px solid var(--line);
 }
-.env-fact + .env-fact { border-left: 1px solid var(--line); }
+.env-fact + .env-fact { border-left: 1px solid var(--line-mid); }
 @media (max-width: 1100px) {
   /* 3 facts on the first row, the last two share the full second row */
   .env-facts { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .env-fact {
     grid-column: span 2;
-    border-left: 1px solid var(--line);
+    border-left: 1px solid var(--line-mid);
   }
   .env-fact:nth-child(3n + 1),
   .env-fact:nth-child(4) { border-left: 0; }
   .env-fact:nth-child(n + 4) {
     grid-column: span 3;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-mid);
   }
 }
 @media (max-width: 720px) {
@@ -428,8 +433,8 @@ button:not(:disabled):active,
     border-left: 0;
     border-top: 0;
   }
-  .env-fact:nth-child(2n) { border-left: 1px solid var(--line); }
-  .env-fact:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .env-fact:nth-child(2n) { border-left: 1px solid var(--line-mid); }
+  .env-fact:nth-child(n + 3) { border-top: 1px solid var(--line-mid); }
   .env-fact:nth-child(5) {
     grid-column: span 2;
     border-left: 0;

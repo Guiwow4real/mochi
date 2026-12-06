@@ -28,16 +28,16 @@ export function SessionDot(props: { state?: SessionState }) {
     return () => observer.disconnect()
   }, [props.state])
 
-  if (!props.state) return null
   return (
     <span
       ref={ref}
       class="sdot"
-      data-state={props.state}
+      data-state={props.state ?? 'idle'}
       data-inview={inView ? 'true' : 'false'}
-      role="status"
-      aria-label={LABEL[props.state]}
-      title={LABEL[props.state]}
+      role={props.state ? 'status' : undefined}
+      aria-label={props.state ? LABEL[props.state] : undefined}
+      aria-hidden={props.state ? undefined : 'true'}
+      title={props.state ? LABEL[props.state] : undefined}
     />
   )
 }
