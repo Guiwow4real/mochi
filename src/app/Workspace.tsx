@@ -292,7 +292,6 @@ function Menu(props: {
 const EFFORT_SHORT: Record<string, string> = {
   minimal: 'min',
   medium: 'med',
-  xhigh: 'xhi',
 }
 
 function EffortMenu(props: {
@@ -373,6 +372,7 @@ function EffortMenu(props: {
               <button
                 key={option.value}
                 class={tick === index ? 'on' : ''}
+                title={option.name}
                 style={(() => {
                   const percent = props.options.length > 1 ? (tick / (props.options.length - 1)) * 100 : 0
                   return `left:calc(${percent}% + ${(12 - percent * 0.24).toFixed(2)}px)`

@@ -1336,7 +1336,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 /* ── reasoning effort: a track with detents, not a list ──────────────────── */
 .menu.effort {
   width: 340px;
-  padding: 18px 18px 16px;
+  padding: 18px 16px 16px;
   cursor: default;
   text-align: center;
 }
@@ -1352,7 +1352,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .effort-desc {
   margin-top: 4px;
   font-size: 0.75rem;
-  color: var(--text-4);
+  color: var(--text-3);
   min-height: 1em;
 }
 
@@ -1368,19 +1368,15 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .menu.effort input[type='range']::-webkit-slider-runnable-track {
   height: 14px;
   border-radius: var(--r-full);
-  /* spectrum fill up to the knob, quiet line after; the dots ride the whole track */
-  background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.3) 1px, transparent 1.5px),
-    linear-gradient(
-      to right,
-      #6aa5ff 0%,
-      #9a7bff calc(var(--fill, 0%) * 0.55),
-      #d772c8 var(--fill, 0%),
-      var(--line-mid) var(--fill, 0%),
-      var(--line-mid) 100%
-    );
-  background-size: 16px 100%, 100% 100%;
-  background-repeat: repeat-x, no-repeat;
+  /* one quiet accent fill up to the knob; the spectrum is reserved for max */
+  background-image: linear-gradient(
+    to right,
+    var(--accent) 0,
+    color-mix(in srgb, var(--accent) 58%, var(--accent-2)) var(--fill, 0%),
+    var(--line-strong) var(--fill, 0%),
+    var(--line-strong) 100%
+  );
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.22);
 }
 .menu.effort input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -1395,8 +1391,16 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
     0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
   transition: transform var(--md-motion-micro) var(--ease-out);
 }
+.menu.effort input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.04);
+}
 .menu.effort input[type='range']:active::-webkit-slider-thumb {
   transform: scale(1.12);
+}
+.menu.effort input[type='range']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--mo-r-pill);
 }
 
 /* Mode as two named segments: clicking "Default" means default, not "switch away" */
@@ -1431,8 +1435,9 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   margin-top: 8px;
   font-family: var(--font-mono);
   font-size: 0.75rem;
+  font-weight: 500;
   text-transform: lowercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .effort-ticks button {
   position: absolute;
@@ -1451,35 +1456,57 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   cursor: pointer;
   transition: color var(--md-motion-micro) var(--md-ease-emphasized);
 }
-.effort-ticks button:hover { color: var(--text-2); background: none; }
-.effort-ticks .on { color: var(--accent-2); text-shadow: 0 0 10px var(--accent-line); }
-/* max effort: a vivid static spectrum, one restrained thumb pop, no moving track */
+.effort-ticks button:hover { color: var(--text); background: none; }
+.effort-ticks button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.menu.effort .effort-ticks button.on { color: var(--accent); font-weight: 600; text-shadow: 0 0 10px var(--accent-line); }
+.menu.effort .effort-ticks button.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 13px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: currentColor;
+}
+/* max effort: an accent-driven sheen, one restrained thumb pop, no moving track */
 .menu.effort[data-max='true'] {
-  border-color: color-mix(in srgb, var(--accent) 46%, var(--line-mid));
+  --max-a: color-mix(in srgb, var(--accent) 74%, #fff);
+  --max-b: var(--accent);
+  --max-c: color-mix(in srgb, var(--accent) 88%, var(--accent-rose));
+  --max-d: var(--accent-2);
+  border-color: color-mix(in srgb, var(--accent) 78%, var(--line-mid));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent),
-    0 0 30px -12px color-mix(in srgb, var(--accent-rose) 55%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent),
+    0 0 24px -12px color-mix(in srgb, var(--accent) 62%, transparent);
 }
 .menu.effort[data-max='true'] .effort-title {
-  background: linear-gradient(90deg, #75c8ff, #b56cff, #ff6fb5, #ffd36e);
+  background: linear-gradient(90deg, var(--max-a), var(--max-b), var(--max-c), var(--max-d));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent-rose) 45%, transparent));
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 50%, transparent));
 }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-runnable-track {
   background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.45) 1px, transparent 1.5px),
-    linear-gradient(90deg, #6aa5ff, #b56cff, #ff6fb5, #ffd36e);
-  background-size: 16px 100%, 100% 100%;
-  background-repeat: repeat-x, no-repeat;
+    linear-gradient(90deg, var(--max-a), var(--max-b), var(--max-c), var(--max-d)),
+    linear-gradient(var(--line-strong), var(--line-strong));
+  background-size: var(--fill, 0%) 100%, 100% 100%;
+  background-position: left center, center;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.22);
 }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
   background: #ffffff;
   box-shadow:
     0 2px 9px rgb(0 0 0 / 0.4),
-    0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent),
-    0 0 24px 5px color-mix(in srgb, var(--accent-rose) 48%, transparent);
+    0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 0 17px 3px color-mix(in srgb, var(--accent) 42%, transparent);
   animation: effort-max-thumb 620ms var(--mo-ease-spring);
 }
 @keyframes effort-max-thumb {
@@ -1487,12 +1514,27 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   55% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
+@media (prefers-color-scheme: light) {
+  /* keep the sheen on the ink side so the gradient title stays readable on paper */
+  .menu.effort[data-max='true'] {
+    --max-a: color-mix(in srgb, var(--accent) 88%, #fff);
+    --max-c: color-mix(in srgb, var(--accent) 88%, var(--accent-rose));
+    --max-d: color-mix(in srgb, var(--accent) 90%, #000);
+  }
+  .menu.effort[data-max='true'] .effort-title { filter: none; }
+  .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
+    box-shadow:
+      0 2px 8px rgb(0 0 0 / 0.22),
+      0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent),
+      0 0 14px 2px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+}
 :root[data-fx='off'] .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
   animation: none;
 }
 :root[data-fx='off'] .menu.effort[data-max='true'] .effort-title {
   background: none;
-  color: var(--accent-2);
+  color: var(--accent);
   filter: none;
 }
 
