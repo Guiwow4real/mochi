@@ -1335,8 +1335,8 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 
 /* ── reasoning effort: a track with detents, not a list ──────────────────── */
 .menu.effort {
-  width: 380px;
-  padding: 18px 20px 16px;
+  width: 340px;
+  padding: 18px 18px 16px;
   cursor: default;
   text-align: center;
 }
@@ -1360,13 +1360,13 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 28px;
+  height: 32px;
   margin-top: 14px;
   background: none;
   cursor: pointer;
 }
 .menu.effort input[type='range']::-webkit-slider-runnable-track {
-  height: 10px;
+  height: 14px;
   border-radius: var(--r-full);
   /* spectrum fill up to the knob, quiet line after; the dots ride the whole track */
   background-image:
@@ -1384,9 +1384,9 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .menu.effort input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 22px;
-  height: 22px;
-  margin-top: -6px;
+  width: 24px;
+  height: 24px;
+  margin-top: -5px;
   border-radius: 50%;
   background: #ffffff;
   border: 0;
@@ -1453,64 +1453,41 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 }
 .effort-ticks button:hover { color: var(--text-2); background: none; }
 .effort-ticks .on { color: var(--accent-2); text-shadow: 0 0 10px var(--accent-line); }
-/* max effort: a Codex-like spectral shimmer, only at the top stop */
+/* max effort: a vivid static spectrum, one restrained thumb pop, no moving track */
 .menu.effort[data-max='true'] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-mid));
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line-mid));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-    0 0 34px -8px color-mix(in srgb, var(--accent-rose) 55%, transparent);
-  animation: effort-halo 2.6s ease-in-out infinite;
+    0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent),
+    0 0 30px -12px color-mix(in srgb, var(--accent-rose) 55%, transparent);
 }
 .menu.effort[data-max='true'] .effort-title {
-  background: linear-gradient(90deg, #75c8ff, #b56cff, #ff6fb5, #ffd36e, #75c8ff);
-  background-size: 280% 100%;
+  background: linear-gradient(90deg, #75c8ff, #b56cff, #ff6fb5, #ffd36e);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent-rose) 55%, transparent));
-  animation: effort-spectrum 2.2s linear infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: effort-spectrum 2.8s linear infinite;
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent-rose) 45%, transparent));
 }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-runnable-track {
   background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.42) 1px, transparent 1.5px),
-    linear-gradient(90deg, #6aa5ff, #b56cff, #ff6fb5, #ffd36e, #6aa5ff),
-    linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.58), transparent);
-  background-size: 16px 100%, 300% 100%, 26% 100%;
-  background-repeat: repeat-x, no-repeat, no-repeat;
-  animation: effort-track 2s linear infinite;
+    radial-gradient(circle, rgba(255, 255, 255, 0.45) 1px, transparent 1.5px),
+    linear-gradient(90deg, #6aa5ff, #b56cff, #ff6fb5, #ffd36e);
+  background-size: 16px 100%, 100% 100%;
+  background-repeat: repeat-x, no-repeat;
 }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
   background: #ffffff;
   box-shadow:
-    0 2px 8px rgb(0 0 0 / 0.38),
-    0 0 0 5px color-mix(in srgb, var(--accent) 26%, transparent),
-    0 0 22px 4px color-mix(in srgb, var(--accent-rose) 45%, transparent);
-  animation: effort-thumb 1.8s ease-in-out infinite;
+    0 2px 9px rgb(0 0 0 / 0.4),
+    0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 0 24px 5px color-mix(in srgb, var(--accent-rose) 48%, transparent);
+  animation: effort-max-thumb 620ms var(--mo-ease-spring);
 }
-@keyframes effort-spectrum {
-  to { background-position: -280% 0; }
+@keyframes effort-max-thumb {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
-@keyframes effort-track {
-  to { background-position: 0 0, -300% 0, 260% 0; }
-}
-@keyframes effort-halo {
-  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 30px -10px color-mix(in srgb, var(--accent-rose) 42%, transparent); }
-  50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 48%, transparent), 0 0 48px -8px color-mix(in srgb, var(--accent-rose) 68%, transparent); }
-}
-@keyframes effort-thumb {
-  0%, 100% { box-shadow: 0 2px 8px rgb(0 0 0 / .38), 0 0 0 5px color-mix(in srgb, var(--accent) 26%, transparent), 0 0 18px 2px color-mix(in srgb, var(--accent-rose) 35%, transparent); }
-  50% { box-shadow: 0 2px 8px rgb(0 0 0 / .38), 0 0 0 7px color-mix(in srgb, var(--accent) 18%, transparent), 0 0 28px 7px color-mix(in srgb, var(--accent-rose) 60%, transparent); }
-}
-:root[data-fx='off'] .menu.effort[data-max='true'] .effort-title,
-:root[data-fx='off'] .menu.effort[data-max='true'] input[type='range']::-webkit-slider-runnable-track,
 :root[data-fx='off'] .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
-  animation: none;
-}
-:root[data-fx='off'] .menu.effort[data-max='true'] {
   animation: none;
 }
 :root[data-fx='off'] .menu.effort[data-max='true'] .effort-title {
