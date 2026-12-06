@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { PhysicalSize } from '@tauri-apps/api/dpi'
+import { invoke } from '@tauri-apps/api/core'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
 
@@ -35,6 +36,8 @@ export function TitleBar(props: {
   tool?: string
   dirty?: boolean
   note?: string
+  /** Open session tabs live in the title bar itself, not in a second strip below it. */
+  tabs?: ComponentChildren
 }) {
   const [maximized, setMaximized] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -59,26 +62,7 @@ export function TitleBar(props: {
   useEffect(() => {
     if (!isTauri) return
     const appWindow = getCurrentWindow()
-    const saved = localStorage.getItem('mochi.window-size')
-    if (saved) {
-      const [width, height] = saved.split('x').map(Number)
-      if (width > 600 && height > 400) {
-        // the window may not accept a size before it is mapped; retry a couple of times
-        const apply = (attempt: number) => {
-          appWindow
-            .setSize(new PhysicalSize(width, height))
-            .then(() => appWindow.innerSize())
-            .then((size) => {
-              if (Math.abs(size.width - width) > 40 && attempt < 3) {
-                setTimeout(() => apply(attempt + 1), 400)
-              }
-            })
-            .catch(() => {})
-        }
-        setTimeout(() => apply(1), 300)
-      }
-    }
-    // poll rather than trust resize events: external resizes and DPI changes are easy to miss
+    // the size restore runs in main.tsx before the first render; this only remembers changes
     let last = ''
     const timer = setInterval(() => {
       appWindow
@@ -109,6 +93,17 @@ export function TitleBar(props: {
       })
     return () => unlisten?.()
   }, [])
+
+  /** Start a native window drag from the title-bar background. The data attribute already
+   *  covers most targets, but WebView2 can swallow mousedown on text nodes. */
+  const beginDrag = (event: MouseEvent) => {
+    if (!isTauri || event.button !== 0) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, a, input, textarea, [data-caption], .tb-tabs .tab, .state')) return
+    void invoke('window_drag').catch(() => {
+      void getCurrentWindow().startDragging().catch(() => {})
+    })
+  }
 
   const act = (action: 'minimize' | 'maximize' | 'close') => {
     if (!isTauri) return
@@ -156,25 +151,31 @@ export function TitleBar(props: {
     <header
       class={`titlebar${maximized ? ' maximized' : ''}`}
       data-tauri-drag-region
+      onMouseDown={beginDrag}
       onDblClick={(event) => {
         const target = event.target as HTMLElement
         if (target.closest('[data-caption]')) return
         act('maximize')
       }}
     >
-      <div class="crumbs" data-tauri-drag-region>
-        {props.project && (
-          <>
-            <span class="titlebar-path" title={props.subtitle}>
-              {props.project}
-            </span>
-            <span class="sep">/</span>
-          </>
-        )}
-        <span class="here titlebar-title">{props.title}</span>
-        {props.dirty && <span class="dot run" title="Unsaved draft" />}
-        {props.note && <span class="tb-note">{props.note}</span>}
-      </div>
+      {!props.tabs && (
+        <div class="crumbs" data-tauri-drag-region>
+          {props.project && (
+            <>
+              <span class="titlebar-path" data-tauri-drag-region title={props.subtitle}>
+                {props.project}
+              </span>
+              <span class="sep" data-tauri-drag-region>/</span>
+            </>
+          )}
+          <span class="here titlebar-title" data-tauri-drag-region>{props.title}</span>
+          {props.dirty && <span class="dot run" title="Unsaved draft" />}
+          {props.note && <span class="tb-note" data-tauri-drag-region>{props.note}</span>}
+        </div>
+      )}
+
+      {props.tabs && <div class="tb-tabs" data-tauri-drag-region>{props.tabs}</div>}
+      {props.tabs && props.dirty && <span class="dot run" title="Unsaved draft" />}
 
       {pill}
 

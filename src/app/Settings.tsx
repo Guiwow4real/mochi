@@ -11,6 +11,7 @@ import { setChrome } from './chromeStore'
 import { ACCENT_IDS, applyTokens, buildPalette, getAccent, setAccent } from '../design/palette'
 import { readSetting, writeSetting } from './memory'
 import { ensureIndex, useSessionStore, invalidate } from './sessionStore'
+import { useFx } from './fx'
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -45,6 +46,7 @@ function humanSize(bytes: number): string {
 export function Settings() {
   const [theme, setTheme] = useState<ThemeMode>((readSetting('theme') as ThemeMode) ?? 'system')
   const [accent, setAccentState] = useState<string>(getAccent())
+  const fx = useFx()
   const [approval, setApproval] = useState(readSetting('approval') ?? 'always-ask')
   const [paths, setPaths] = useState<{ sessionsRoot?: string; configRoot?: string; sessionsRootExists?: boolean }>({})
   const { rows, projects, elapsedMs, loading } = useSessionStore()
@@ -148,6 +150,28 @@ export function Settings() {
                 >
                   <span class="set-dot" style={`background:${ACCENT_SWATCH[id]}`} />
                   {ACCENT_LABEL[id]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="set-row">
+            <div class="set-label">
+              Motion
+              <span class="set-note">
+                One switch for every effect. Calm keeps the room quiet; Full is for showing off.
+                {fx.effective === 'off' && fx.pref !== 'off' ? ' The OS reduced-motion setting is forcing Off.' : ''}
+              </span>
+            </div>
+            <div class="seg" role="group" aria-label="Motion">
+              {(['off', 'calm', 'full'] as const).map((level) => (
+                <button
+                  key={level}
+                  class={fx.pref === level ? 'on' : ''}
+                  aria-pressed={fx.pref === level}
+                  onClick={() => fx.set(level)}
+                >
+                  {level}
                 </button>
               ))}
             </div>

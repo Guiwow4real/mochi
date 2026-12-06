@@ -24,35 +24,36 @@ export type PaletteSet = {
 }
 
 /* ── surfaces, lines, text ───────────────────────────────────────────────── */
+/* Mochi 2.0: warm berry-plum graphite, never pure black or neutral grey. Every surface is a
+   step on one warm ramp so layering comes from hue and value, not hairlines. */
 const SURFACE: Record<Scheme, Record<string, string>> = {
   dark: {
-    // neutral graphite, borrowed from b-launcher's dark theme: no warm or blue cast
-    bg: '#0e0e0f',
-    'bg-sunken': '#0a0a0a',
-    surface: '#171718',
-    'surface-2': '#1f1f21',
-    'surface-3': '#272729',
-    line: 'rgba(255,255,255,.07)',
-    'line-mid': 'rgba(255,255,255,.11)',
-    'line-strong': 'rgba(255,255,255,.18)',
-    text: '#fafafa',
-    'text-2': '#c9c9cc',
-    'text-3': '#9a9a9e',
-    'text-4': '#838388',
+    bg: '#171015',
+    'bg-sunken': '#130c11',
+    surface: '#251a24',
+    'surface-2': '#302230',
+    'surface-3': '#3d2b3a',
+    line: 'rgba(255,232,242,.08)',
+    'line-mid': 'rgba(255,232,242,.14)',
+    'line-strong': 'rgba(255,232,242,.23)',
+    text: '#fbf4f7',
+    'text-2': '#ddced7',
+    'text-3': '#b8a7b2',
+    'text-4': '#ab9ba5',
   },
   light: {
-    bg: '#f6f4f0',
-    'bg-sunken': '#eeebe5',
-    surface: '#fffefc',
-    'surface-2': '#faf8f4',
-    'surface-3': '#f1eee8',
-    line: 'rgba(28,24,20,.075)',
-    'line-mid': 'rgba(28,24,20,.13)',
-    'line-strong': 'rgba(28,24,20,.22)',
-    text: '#1f1d1a', // 16.68
-    'text-2': '#5c554d', //  6.61
-    'text-3': '#736b61', //  5.20
-    'text-4': '#7a7268', //  4.70
+    bg: '#f6f1f2',
+    'bg-sunken': '#efe8ea',
+    surface: '#fffafb',
+    'surface-2': '#f9f2f4',
+    'surface-3': '#f0e7ea',
+    line: 'rgba(48,32,42,.075)',
+    'line-mid': 'rgba(48,32,42,.13)',
+    'line-strong': 'rgba(48,32,42,.22)',
+    text: '#241d23',
+    'text-2': '#5f535c',
+    'text-3': '#6a5d67',
+    'text-4': '#6e616b',
   },
 }
 
@@ -65,20 +66,20 @@ type AccentSet = Record<Scheme, Record<string, string>>
 const ACCENTS: Record<AccentId, AccentSet> = {
   lavender: {
     dark: {
-      accent: '#a89ec9',
-      'accent-2': '#bcb2dc',
-      'accent-bg': 'rgba(168,158,201,.13)',
-      'accent-line': 'rgba(168,158,201,.34)',
-      'accent-muted': '#3d3350',
-      'accent-on': '#17151c',
+      accent: '#a99bc4',
+      'accent-2': '#c6bad8',
+      'accent-bg': 'rgba(169,155,196,.10)',
+      'accent-line': 'rgba(169,155,196,.30)',
+      'accent-muted': '#362d44',
+      'accent-on': '#17121f',
     },
     light: {
-      accent: '#6f6398',
-      'accent-2': '#5c5182',
-      'accent-bg': 'rgba(111,99,152,.10)',
-      'accent-line': 'rgba(111,99,152,.30)',
-      'accent-muted': '#e7e2ee',
-      'accent-on': '#fffefc',
+      accent: '#685b7d',
+      'accent-2': '#584b6c',
+      'accent-bg': 'rgba(104,91,125,.09)',
+      'accent-line': 'rgba(104,91,125,.28)',
+      'accent-muted': '#e9e4ee',
+      'accent-on': '#fffafc',
     },
   },
   sage: {
@@ -150,22 +151,28 @@ export function getAccent(): AccentId {
 /* ── semantic ────────────────────────────────────────────────────────────── */
 const SEMANTIC: Record<Scheme, Record<string, string>> = {
   dark: {
-    ok: '#5cc98a',
-    warn: '#e8a33d',
-    err: '#ff6467',
-    'diff-add': 'rgba(92,201,138,.10)',
-    'diff-del': 'rgba(255,100,103,.10)',
+    ok: '#8fce9b',
+    warn: '#e8b26b',
+    err: '#e98e95',
+    'accent-rose': '#e7a9c4',
+    'diff-add': 'rgba(143,206,155,.10)',
+    'diff-del': 'rgba(233,142,149,.10)',
   },
   light: {
-    ok: '#4d7a4a',
-    warn: '#9a6f2c',
-    err: '#a84a41',
-    'diff-add': 'rgba(77,122,74,.10)',
-    'diff-del': 'rgba(168,74,65,.10)',
+    ok: '#477a4f',
+    warn: '#8e6424',
+    err: '#9c4b52',
+    'accent-rose': '#a34f70',
+    'diff-add': 'rgba(71,122,79,.10)',
+    'diff-del': 'rgba(156,75,82,.10)',
   },
 }
 
 const SHAPE = { xs: '4px', sm: '6px', md: '8px', lg: '10px', xl: '14px', full: '999px' } as const
+
+/** Mochi 2.0 shape ramp: containers are soft, controls are pills. The legacy SHAPE above is
+ *  still emitted for the design fixture; app chrome reads the mochi tokens. */
+const MOCHI_SHAPE = { xs: '6px', sm: '8px', md: '12px', lg: '16px', xl: '20px', '2xl': '24px', pill: '999px' } as const
 
 const SPACE = {
   1: '2px',
@@ -180,9 +187,18 @@ const SPACE = {
 
 const MOTION = { micro: '150ms', state: '180ms', enter: '240ms', exit: '120ms' } as const
 
+const MOCHI_MOTION = {
+  instant: '90ms',
+  quick: '140ms',
+  settle: '320ms',
+  spring: '520ms',
+} as const
+
 const EASE = {
   standard: 'cubic-bezier(.2,.7,.3,1)',
   exit: 'cubic-bezier(.3,0,.8,.15)',
+  spring: 'cubic-bezier(.34,1.56,.64,1)',
+  soft: 'cubic-bezier(.22,1,.36,1)',
 } as const
 
 const ELEV: Record<Scheme, Record<string, string>> = {
@@ -226,6 +242,7 @@ function schemeTokens(scheme: Scheme): { mochi: Record<string, string>; roles: R
   const a = ACCENTS[activeAccent][scheme]
   const m = SEMANTIC[scheme]
   const mochi: Record<string, string> = { ...s, ...a, ...m }
+  mochi['accent-rose'] = m['accent-rose']
 
   const roles: Roles = {
     primary: a.accent,
@@ -299,6 +316,9 @@ function block(selector: string, scheme: Scheme): string {
   for (const [k, v] of Object.entries(SHAPE)) lines.push(`  --md-shape-${k}: ${v};`)
   lines.push(`  --r-xs: ${SHAPE.xs}; --r-sm: ${SHAPE.sm}; --r-md: ${SHAPE.md}; --r-lg: ${SHAPE.lg}; --r-xl: ${SHAPE.xl}; --r-full: ${SHAPE.full};`)
 
+  lines.push('  /* ── Mochi shape: soft containers, pill controls ─────────────── */')
+  for (const [k, v] of Object.entries(MOCHI_SHAPE)) lines.push(`  --mo-r-${k}: ${v};`)
+
   lines.push('  /* ── space ────────────────────────────────────────────────────── */')
   for (const [k, v] of Object.entries(SPACE)) lines.push(`  --md-space-${k}: ${v};`)
 
@@ -307,11 +327,20 @@ function block(selector: string, scheme: Scheme): string {
   for (const [k, v] of Object.entries(elev)) lines.push(`  --md-elev-${k}: ${v};`)
   const inset = scheme === 'dark' ? 'rgba(255,255,255,.04)' : 'rgba(255,255,255,.90)'
   lines.push(`  --shadow-pop: ${elev[3]}, 0 1px 0 ${inset} inset;`)
+  const softShadow =
+    scheme === 'dark'
+      ? '0 18px 50px -26px rgba(8,2,12,.75), 0 2px 8px -3px rgba(8,2,12,.45)'
+      : '0 18px 50px -28px rgba(68,38,52,.28), 0 2px 8px -4px rgba(68,38,52,.12)'
+  lines.push(`  --mo-shadow-card: ${softShadow};`)
+  lines.push(`  --mo-shadow-glow: 0 0 0 1px var(--accent-line), 0 10px 40px -18px color-mix(in srgb, var(--accent) 55%, transparent);`)
 
   lines.push('  /* ── motion ───────────────────────────────────────────────────── */')
   lines.push(`  --md-motion-micro: ${MOTION.micro}; --md-motion-state: ${MOTION.state};`)
   lines.push(`  --md-motion-enter: ${MOTION.enter}; --md-motion-exit: ${MOTION.exit};`)
   lines.push(`  --md-ease-emphasized: ${EASE.standard}; --md-ease-exit: ${EASE.exit};`)
+  lines.push(`  --mo-dur-instant: ${MOCHI_MOTION.instant}; --mo-dur-quick: ${MOCHI_MOTION.quick};`)
+  lines.push(`  --mo-dur-settle: ${MOCHI_MOTION.settle}; --mo-dur-spring: ${MOCHI_MOTION.spring};`)
+  lines.push(`  --mo-ease-spring: ${EASE.spring}; --mo-ease-soft: ${EASE.soft};`)
   lines.push(`  color-scheme: ${scheme};`)
 
   return `${selector} {\n${lines.join('\n')}\n}\n`

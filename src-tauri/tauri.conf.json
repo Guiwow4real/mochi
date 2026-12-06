@@ -18,7 +18,8 @@
         "decorations": false,
         "shadow": true,
         "transparent": false,
-        "label": "main"
+        "label": "main",
+        "visible": false
       }
     ],
     "security": {

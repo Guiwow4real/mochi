@@ -173,13 +173,14 @@ impl AcpHost {
         Ok(result)
     }
 
-    /// Resumes an existing session. The agent replays its history as `session/update`
-    /// notifications, which is why the UI needs no separate transcript API.
+    /// Resumes an existing session without replaying its history. Mochi already paints the
+    /// transcript from disk, and `session/resume` is also the path that avoids the file fork
+    /// `session/load` can create. Older hosts fall back to `session/load`.
     pub fn load_session(&mut self, session_id: &str, cwd: &str) -> Result<Value, String> {
-        let result = self.call(
-            "session/load",
-            json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] }),
-        )?;
+        let params = json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] });
+        let result = self
+            .call("session/resume", params.clone())
+            .or_else(|_| self.call("session/load", params))?;
         // a plain resume keeps the id we asked for (verified: the response carries only
         // configOptions and modes); a forking load names the new one, and the window
         // follows that instead of pointing at a dead file

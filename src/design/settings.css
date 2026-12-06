@@ -13,7 +13,7 @@
 
 .set-h {
   margin: 0 0 10px;
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -39,7 +39,7 @@
 .set-note {
   display: block;
   margin-top: 2px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;

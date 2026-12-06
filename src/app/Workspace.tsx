@@ -28,6 +28,10 @@ import {
   writeScroll,
 } from './memory'
 import { Markdown } from './Markdown'
+import { EnvDashboard } from './EnvDashboard'
+import { RotatingHero } from './RotatingHero'
+import { celebrate } from './celebrate'
+import { setSessionState } from './runStore'
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -120,11 +124,6 @@ function optionList(value: unknown): Array<{ optionId: string; name: string; kin
     ]
   })
 }
-
-/** OMP rewrites a session file when it is resumed past a size it can no longer append to:
- *  measured in place at 3 MB, duplicated at 14.5 MB (both `session/load` and `session/resume`).
- *  Above this, resuming asks first and says what it may cost. */
-const RESUME_AUTO_MAX = 6 * 1024 * 1024
 
 const QUICK_ACTIONS = [
   { icon: 'branch', label: 'Review uncommitted diff', prompt: 'Review the uncommitted changes in this project and list the risks.' },
@@ -471,7 +470,6 @@ export function Workspace() {
     const remembered = readOpenToolKeys(memoryKey)
     return Object.fromEntries(remembered.map((key) => [key, true]))
   })
-  const [confirmResume, setConfirmResume] = useState<{ id: string; cwd: string; label: string; size: number; path: string } | null>(null)
   const [previewRow, setPreviewRow] = useState<
     { id: string; cwd: string; label: string; size: number; path: string } | null
   >(null)
@@ -496,6 +494,8 @@ export function Workspace() {
   const [copiedError, setCopiedError] = useState<string | null>(null)
   const stoppingRef = useRef(false)
   const prevStatusRef = useRef<RunState>('idle')
+  const celebrateArmedRef = useRef(false)
+  const [celebrating, setCelebrating] = useState(false)
   const [unseen, setUnseen] = useState(0)
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(readOpenRunKeys(memoryKey).map((key) => [key, true])),
@@ -635,7 +635,6 @@ export function Workspace() {
   }, [])
 
   const promptIdRef = useRef<number | null>(null)
-  const confirmedLarge = useRef<Set<string>>(new Set())
   const newSessionRef = useRef<string | null>(null)
   const busyRef = useRef(false)
   /** Streaming deltas waiting for the next frame, keyed by block kind. */
@@ -723,6 +722,8 @@ export function Workspace() {
         if (promptIdRef.current !== null && id === promptIdRef.current) {
           const stop = result?.stopReason ?? 'end_turn'
           const tokens = result?.usage
+          // a cancelled run is a state change, not a completion moment
+          celebrateArmedRef.current = stop === 'end_turn' || stop === 'max_tokens'
           const label =
             stop === 'cancelled'
               ? 'Stopped'
@@ -761,6 +762,7 @@ export function Workspace() {
 
     listen<{ state: string }>('acp://status', (event) => {
       if (event.payload.state === 'exited') {
+        attachedSession = null
         setStatus('exited')
         append({ kind: 'error', id: nextId(), text: 'engine exited — start a new turn to respawn it' })
       }
@@ -792,7 +794,6 @@ export function Workspace() {
         if (modeOption?.currentValue) setMode(modeOption.currentValue)
         attachedSession = row.path
         setStatus('ready')
-        setConfirmResume(null)
 
         // OMP may roll a large session into a new file: follow whatever it actually opened
         await adoptEngineSession(row.sessionId)
@@ -847,16 +848,6 @@ export function Workspace() {
     resumedRef.current = true
     const projectCwd = targetRow.cwd ?? cwd
     setCwd(projectCwd)
-    if (targetRow.size > RESUME_AUTO_MAX) {
-      setConfirmResume({
-        id: targetRow.sessionId,
-        cwd: projectCwd,
-        label: sessionLabel(targetRow),
-        size: targetRow.size,
-        path: targetRow.path,
-      })
-      return
-    }
     rememberLast(
       `#/?session=${encodeURIComponent(targetRow.path)}`,
       sessionLabel(targetRow),
@@ -942,6 +933,50 @@ export function Workspace() {
     return bound([...list, { kind, id: nextId(), text: clampText(event.text) } as Block])
   }, [])
 
+  // CLI ⇄ Mochi live sync. The Rust follower tails the same session file and pushes only
+  // appended lines, so a CLI turn appears without waiting for the 700 ms fallback poll.
+  useEffect(() => {
+    if (!isTauri) return
+    const path = targetRow?.path ?? null
+    if (!path) return
+    let live = true
+    let unlisten: (() => void) | undefined
+    void listen<{
+      path: string
+      events: Array<{ kind: string; text: string }>
+      reset: boolean
+    }>('session://append', (event) => {
+      if (!live || event.payload.path !== path) return
+      // when Mochi owns the engine, ACP already streams these events
+      if (attachedSession === path) return
+      const incoming = event.payload.events ?? []
+      if (event.payload.reset) {
+        tailRef.current = incoming.slice(-60)
+        setBlocks(
+          incoming
+            .filter((entry) => entry.kind !== 'state')
+            .map((entry, index) => eventToBlock(entry, `f${Date.now()}-${index}`)),
+        )
+        return
+      }
+      if (incoming.length === 0) return
+      tailRef.current = [...tailRef.current, ...incoming].slice(-60)
+      setBlocks((list) => incoming.reduce(mergeEvent, list))
+    }).then((fn) => {
+      if (!live) {
+        fn()
+        return
+      }
+      unlisten = fn
+      void invoke('session_follow', { path }).catch(() => {})
+    })
+    return () => {
+      live = false
+      unlisten?.()
+      void invoke('session_follow', { path: null }).catch(() => {})
+    }
+  }, [targetRow?.path, eventToBlock, mergeEvent])
+
   const previewTranscript = useCallback(async (row: { path: string; sessionId: string; cwd: string | null; title: string | null }) => {
     beginBusy('session')
     try {
@@ -974,7 +1009,6 @@ export function Workspace() {
         size: (row as { size?: number }).size ?? 0,
         path: row.path,
       })
-      setConfirmResume(null)
       return events.length
     } catch (e) {
       // still show the row: the transcript may be unreadable, but Continue must stay reachable
@@ -1048,7 +1082,7 @@ export function Workspace() {
 
     void tick()
     // fast enough to feel live, cheap because the Rust side caches the parsed tail
-    const timer = window.setInterval(() => void tick(), 700)
+    const timer = window.setInterval(() => void tick(), 2000)
     return () => {
       live = false
       window.clearInterval(timer)
@@ -1062,6 +1096,8 @@ export function Workspace() {
       if (targetRow && (attachedSession !== targetRow.path || status === 'exited')) {
         // a crashed engine is respawned inside attach, and the conversation reloads
         await attach(targetRow, blocks.length > 0)
+      } else if (targetRow && attachedSession === targetRow.path && status !== 'exited') {
+        // the engine still owns this session after a tab switch: no load, no copy
       } else if (newSessionRef.current !== null && status !== 'running') {
         // reuse the session created when the catalogue was opened; if the engine died
         // since, acp_start reaps it and the replacement needs its own session
@@ -1098,12 +1134,14 @@ export function Workspace() {
       }
       replayingRef.current = false
       append({ kind: 'user', id: nextId(), text })
+      celebrateArmedRef.current = true
       setPreviewRow(null)
       setStatus('running')
       const id = await invoke<number>('acp_prompt', { text })
       promptIdRef.current = id
       if (targetRow) setTimeout(() => void adoptEngineSession(targetRow.sessionId), 1200)
     } catch (e) {
+      celebrateArmedRef.current = false
       append({ kind: 'error', id: nextId(), text: String(e) })
       setStatus('idle')
     }
@@ -1535,6 +1573,18 @@ export function Workspace() {
   const fallbackTitle = targetRow ? sessionLabel(targetRow) : 'Session'
   const sessionTitle = asked ? (asked.length > 46 ? `${asked.slice(0, 46)}…` : asked) : fallbackTitle
 
+  /** The composer ring is a state readout, never a decoration: every class below maps to a
+   *  real run state. `done` is a one-second event, not a permanent state. */
+  const composerState = celebrating
+    ? 'done'
+    : runState === 'approval'
+      ? 'approval'
+      : runState === 'error'
+        ? 'error'
+        : busy
+          ? 'thinking'
+          : 'idle'
+
   /** The composer grows with the draft up to a cap, then scrolls. */
   const grow = (element: HTMLTextAreaElement) => {
     element.style.height = 'auto'
@@ -1542,7 +1592,9 @@ export function Workspace() {
   }
 
   const composer = (dock: boolean) => (
-    <div class="composer">
+    <div class="composer fx-composer" data-fx-state={composerState}>
+      <div class="cmp-glow" aria-hidden="true" />
+      <div class="cmp-sweep" aria-hidden="true" />
       {!dock && (
         <div class="cmp-head">
           <button
@@ -1794,6 +1846,13 @@ export function Workspace() {
 
   useEffect(() => {
     if (runState === 'running' && prevStatusRef.current !== 'running') setRunSince(Date.now())
+    // a real turn ended, not a replayed session: the one moment the mascot is allowed to react
+    if (prevStatusRef.current === 'running' && runState === 'done' && celebrateArmedRef.current) {
+      celebrateArmedRef.current = false
+      celebrate()
+      setCelebrating(true)
+      window.setTimeout(() => setCelebrating(false), 980)
+    }
     // approval pauses a run without ending it: the clock keeps counting through the wait
     if (runState === 'idle' || runState === 'done' || runState === 'error') {
       setRunSince(null)
@@ -1802,6 +1861,24 @@ export function Workspace() {
     }
     prevStatusRef.current = runState
   }, [runState])
+
+  // The sidebar light follows the one session the engine is attached to. Completion fades
+  // on its own inside the store; there is no per-row timer in the shell.
+  useEffect(() => {
+    const path = targetRow?.path ?? targetRef.session ?? null
+    if (!path) return
+    const live =
+      status === 'exited'
+        ? 'error'
+        : awaitingApproval
+          ? 'approval'
+          : status === 'running' || status === 'starting'
+            ? 'running'
+            : runState === 'done'
+              ? 'done'
+              : null
+    setSessionState(path, live)
+  }, [targetRow?.path, targetRef.session, status, awaitingApproval, runState])
 
   useEffect(() => {
     setChrome({
@@ -1891,7 +1968,7 @@ export function Workspace() {
 
   return (
     <>
-      {!started && targetRow && !confirmResume ? (
+      {!started && targetRow ? (
         <div class="start">
           <div class="think" style="margin-bottom:18px">
             <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
@@ -1904,10 +1981,10 @@ export function Workspace() {
       ) : !started ? (
         <div class="start">
           <h1 class="hero">
-            What are we
-            <br />
-            <em>working on?</em>
+            <RotatingHero />
           </h1>
+
+          <EnvDashboard cwd={cwd} />
 
           {composer(false)}
 
@@ -1950,7 +2027,9 @@ export function Workspace() {
                   key={row.sessionId}
                   class="recent-row"
                   title={row.cwd ?? row.path}
-                  onClick={() => row.cwd && setCwd(row.cwd)}
+                  onClick={() => {
+                    location.hash = `#/?session=${encodeURIComponent(row.path)}`
+                  }}
                 >
                   <span class="dot ok" />
                   <span class="name">{sessionLabel(row)}</span>
@@ -2113,9 +2192,7 @@ export function Workspace() {
                     <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         {live ? (
-                          <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
-                            <use href="#i-load" />
-                          </svg>
+                          <Icon name="load" size={14} />
                         ) : (
                           <Icon name="spark" size={14} />
                         )}
@@ -2338,9 +2415,8 @@ export function Workspace() {
                 {targetRow && (
                   <div>
                     <dt>session</dt>
-                    <dd class="mono" title="OMP may copy a session this large when the engine takes it">
+                    <dd class="mono" title="Session file size">
                       {(targetRow.size / (1024 * 1024)).toFixed(1)} MB
-                      {targetRow.size > RESUME_AUTO_MAX ? ' · may copy' : ''}
                     </dd>
                   </div>
                 )}
@@ -2360,7 +2436,10 @@ export function Workspace() {
                   aria-valuemax={100}
                   aria-valuenow={contextPct}
                 >
-                  <span class="side-meter-fill" style={`width:${Math.min(100, contextPct)}%`} />
+                  <span
+                    class="side-meter-fill"
+                    style={`transform:scaleX(${Math.min(1, Math.max(0, (contextPct ?? 0) / 100))})`}
+                  />
                 </div>
               )}
               {lastUserText && !busy && lastTurnFailed && (
@@ -2461,46 +2540,6 @@ export function Workspace() {
         )}
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={confirmResume !== null}
-        title="Resume a large session?"
-        icon="alert"
-        onDismiss={() => setConfirmResume(null)}
-        actions={[
-          {
-            label: 'Cancel',
-            kind: 'plain',
-            onClick: () => setConfirmResume(null),
-          },
-          {
-            label: 'Resume anyway',
-            kind: 'primary',
-            onClick: () => {
-              if (!confirmResume) return
-              confirmedLarge.current.add(confirmResume.path)
-              void attach(
-                { sessionId: confirmResume.id, cwd: confirmResume.cwd, path: confirmResume.path },
-                false,
-              )
-            },
-          },
-        ]}
-      >
-        {confirmResume && (
-          <>
-            <p class="dialog-lead">{confirmResume.label}</p>
-            <p>
-              {(confirmResume.size / (1024 * 1024)).toFixed(1)} MB. OMP may write a second copy of a
-              session this large when it is resumed, roughly doubling what this conversation
-              occupies inside <span class="t-mono">~/.omp/agent/sessions</span>.
-            </p>
-            <p>
-              Reading it from disk needs nothing. Continuing it hands the session to the engine,
-              which is what can produce the copy.
-            </p>
-          </>
-        )}
-      </ConfirmDialog>
     </>
   )
 }

@@ -5,12 +5,16 @@ import './design/controls.css'
 import './design/chrome.css'
 import './design/workspace.css'
 import './design/settings.css'
+import './design/extensions.css'
+import './design/fx.css'
 
 import { Shell } from './app/Shell'
 import { Workspace } from './app/Workspace'
 import { Settings } from './app/Settings'
+import { Extensions } from './app/Extensions'
 import { applyTokens, buildPalette, setAccent } from './design/palette'
 import { readSetting } from './app/memory'
+import { initFx } from './app/fx'
 import { mark, watchLongTasks } from './app/diag'
 
 /**
@@ -20,6 +24,7 @@ import { mark, watchLongTasks } from './app/diag'
 // appearance is a stored preference (Settings), not a build-time constant
 setAccent(readSetting('accent'))
 applyTokens(buildPalette())
+initFx()
 if (!document.documentElement.dataset.scheme) {
   const mode = readSetting('theme')
   const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
@@ -37,6 +42,7 @@ let routeEpoch = 0
 /** Chat is the product; settings and the design fixture are separate pages. */
 function Routed() {
   if (location.hash.startsWith('#/settings')) return <Settings />
+  if (location.hash.startsWith('#/extensions')) return <Extensions />
   // the epoch makes `#/` a valid remount target when the hash itself is unchanged
   return <Workspace key={`${location.hash}#${routeEpoch}`} />
 }
@@ -58,6 +64,11 @@ async function renderRoute() {
   }
   render(<Shell>{<Routed />}</Shell>, root)
   mark('route-painted', { hash: location.hash })
+  const boot = document.getElementById('boot')
+  if (boot) {
+    boot.classList.add('done')
+    window.setTimeout(() => boot.remove(), 180)
+  }
 }
 
 watchLongTasks()

@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::scan::{events_from_line, SessionEvent};
 
-const TICK: Duration = Duration::from_millis(400);
+const TICK: Duration = Duration::from_millis(100);
 
 /// (canonical path for reading, the string the UI asked for — echoed back so it can match)
 pub type Target = Arc<Mutex<Option<(PathBuf, String)>>>;

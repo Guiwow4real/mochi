@@ -40,8 +40,8 @@ body {
 .t-body-md  { font-size: 0.8125rem; line-height: 1.25rem; }
 .t-body-sm  { font-size: 0.75rem; line-height: 1.125rem; }
 .t-label-lg { font-size: 0.8125rem; line-height: 1.125rem; font-weight: 500; }
-.t-label-md { font-size: 0.6875rem; line-height: 1.0rem; font-weight: 500; letter-spacing: 0.04em; }
-.t-label-sm { font-size: 0.625rem; line-height: 0.875rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+.t-label-md { font-size: 0.75rem; line-height: 1.0rem; font-weight: 500; letter-spacing: 0.04em; }
+.t-label-sm { font-size: 0.75rem; line-height: 0.875rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .t-mono {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
@@ -99,7 +99,7 @@ body {
 .m3-diff-row[data-kind='add'] { background: var(--diff-add); }
 .m3-diff-row[data-kind='del'] { background: var(--diff-del); }
 .m3-diff-row[data-kind='ctx'] { background: transparent; }
-.m3-diff-gutter { color: var(--text-4); text-align: right; padding-right: 10px; user-select: none; font-size: 0.6875rem; }
+.m3-diff-gutter { color: var(--text-4); text-align: right; padding-right: 10px; user-select: none; font-size: 0.75rem; }
 .m3-diff-marker { color: var(--text-4); user-select: none; }
 .m3-diff-row[data-kind='add'] .m3-diff-text { color: var(--ok); }
 .m3-diff-row[data-kind='del'] .m3-diff-text { color: var(--err); }
@@ -155,3 +155,33 @@ input, textarea { caret-color: var(--accent); }
 .spike-label { color: var(--text-3); }
 .spike-swatches { display: flex; gap: 2px; flex-wrap: wrap; }
 .spike-swatch { width: 44px; height: 44px; border-radius: var(--r-xs); }
+
+
+/* ---- boot splash (must be an external stylesheet: Tauri's CSP hashes inline HTML styles) */
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: grid;
+  place-items: center;
+  background: #120d14;
+  color: #b8a7b2;
+  font: 500 13px/1 "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.16em;
+  transition: opacity 160ms ease;
+}
+#boot::before {
+  content: '';
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin-top: -38px;
+  border-radius: 50%;
+  background: #a99bc4;
+  box-shadow: 0 0 0 5px rgba(169, 155, 196, 0.12);
+}
+#boot.done { opacity: 0; pointer-events: none; }
+@media (prefers-color-scheme: light) {
+  #boot { background: #f6f1f2; color: #6a5d67; }
+  #boot::before { background: #685b7d; box-shadow: 0 0 0 5px rgba(104, 91, 125, 0.1); }
+}

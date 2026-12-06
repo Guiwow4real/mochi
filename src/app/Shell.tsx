@@ -10,6 +10,10 @@ import { closeTab, neighbourOf, openTab, useTabs } from './tabs'
 import { useChrome } from './chromeStore'
 import { useBusyLabel } from './busy'
 import { mark } from './diag'
+import { seedDemoStates, useSessionStates } from './runStore'
+import { SessionDot } from './SessionDot'
+import { CelebrationLayer } from './CelebrationLayer'
+import { BackgroundCanvas } from './BackgroundCanvas'
 
 export type RunState = 'idle' | 'running' | 'approval' | 'done' | 'error'
 
@@ -77,6 +81,13 @@ export function Shell(props: { children: ComponentChildren }) {
   const navRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const { projects, rows, loading, elapsedMs } = useSessionStore()
+  const runStates = useSessionStates()
+
+  // The browser demo has no engine, but the sidebar lights should still be inspectable.
+  useEffect(() => {
+    if ('__TAURI_INTERNALS__' in window || rows.length < 5) return
+    seedDemoStates(rows.slice(0, 4).map((row) => row.path))
+  }, [rows.length])
 
   const hash = typeof location !== 'undefined' ? location.hash || '#/' : '#/'
   const params = new URLSearchParams(hash.split('?')[1] ?? '')
@@ -236,6 +247,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const paletteItems = useMemo(
     () => [
       { id: 'new-session', label: 'New session', group: 'Action', hint: 'Ctrl N' },
+      { id: 'extensions', label: 'Extensions', group: 'Action', hint: '' },
       { id: 'settings', label: 'Settings', group: 'Action', hint: '' },
       { id: 'reindex', label: 'Rescan sessions', group: 'Action', hint: '' },
       ...(chrome.state === 'running' || chrome.state === 'approval'
@@ -266,6 +278,10 @@ export function Shell(props: { children: ComponentChildren }) {
       location.hash = '#/settings'
       return
     }
+    if (id === 'extensions') {
+      location.hash = '#/extensions'
+      return
+    }
     if (id === 'reindex') {
       invalidate()
       void ensureIndex(true)
@@ -280,7 +296,9 @@ export function Shell(props: { children: ComponentChildren }) {
   }
 
   return (
-    <div class="app">
+    <>
+      <BackgroundCanvas />
+      <div class="app">
       <IconSprite />
 
       <aside class={`sidebar${entering ? ' entering' : ''}`}>
@@ -353,6 +371,15 @@ export function Shell(props: { children: ComponentChildren }) {
             <span>New session</span>
             <span class="kbd">Ctrl N</span>
           </button>
+
+          <a
+            class={`nav-item${hash.startsWith('#/extensions') ? ' active' : ''}`}
+            href="#/extensions"
+            aria-current={hash.startsWith('#/extensions') ? 'page' : undefined}
+          >
+            <Icon name="grid" size={14} />
+            <span>Extensions</span>
+          </a>
 
           <div class="sb-label">Projects</div>
 
@@ -443,7 +470,6 @@ export function Shell(props: { children: ComponentChildren }) {
                 const list = showAll[project.key] ? all : all.slice(0, 3)
                 const byDay = dayGroups(list.map((group) => group.row))
                 const buckets = byDay.length > 1 ? byDay : [{ label: '', rows: list.map((group) => group.row) }]
-                const copiesOf = (path: string) => all.find((group) => group.row.path === path)?.copies ?? 1
                 return buckets.map((bucket) => (
                   <div key={`${project.key}-${bucket.label || 'all'}`}>
                     {bucket.label && <div class="srow day">{bucket.label}</div>}
@@ -493,65 +519,9 @@ export function Shell(props: { children: ComponentChildren }) {
                           href={`#/?session=${encodeURIComponent(row.path)}`}
                           title={row.cwd ?? row.path}
                         >
+                          <SessionDot state={runStates[row.path]} />
                           <Icon name="file" size={12} />
                           <span class="name">{highlight(sessionLabel(row), needle)}</span>
-                          {copiesOf(row.path) > 1 && (
-                            <button
-                              class="dup"
-                              title={`${copiesOf(row.path)} files of this conversation — click to list them`}
-                              onClick={(event) => {
-                                event.preventDefault()
-                                event.stopPropagation()
-                                const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                                // siblings share the conversation's chain root, not the
-                                // label: same-title reruns are separate conversations
-                                const byPath = new Map(all.map((group) => [group.row.path, group.row] as const))
-                                const thisRoot = chainRoot(row, byPath)
-                                const same = all
-                                  .filter((group) => group.row.path !== row.path)
-                                  .filter((group) => {
-                                    const label = sessionLabel(group.row)
-                                    if (label === 'Untitled') return false
-                                    return chainRoot(group.row, byPath) === thisRoot
-                                  })
-                                setMenu({
-                                  x: rect.left,
-                                  y: rect.bottom + 4,
-                                  title: `${copiesOf(row.path)} files of this conversation`,
-                                  items: [
-                                    {
-                                      label: 'This one',
-                                      icon: 'check',
-                                      run: () => {
-                                        location.hash = `#/?session=${encodeURIComponent(row.path)}`
-                                      },
-                                    },
-                                    ...same.map((group) => ({
-                                      label: `Another file · ${relativeTime(group.row.modifiedMs)}`,
-                                      icon: 'file' as const,
-                                      run: () => {
-                                        location.hash = `#/?session=${encodeURIComponent(group.row.path)}`
-                                      },
-                                    })),
-                                    {
-                                      label: 'Copy all paths',
-                                      icon: 'copy',
-                                      run: () => {
-                                        // the same chain the menu lists, never same-title
-                                        // reruns of an unrelated conversation
-                                        const paths = [row, ...same.map((group) => group.row)].map(
-                                          (entry) => entry.path,
-                                        )
-                                        void navigator.clipboard.writeText(paths.join('\n'))
-                                      },
-                                    },
-                                  ],
-                                })
-                              }}
-                            >
-                              ×{copiesOf(row.path)}
-                            </button>
-                          )}
                         </a>
                         <span
                           class={`meta${Date.now() - row.modifiedMs < 15 * 60_000 ? ' fresh' : ''}`}
@@ -723,6 +693,8 @@ export function Shell(props: { children: ComponentChildren }) {
         </div>
       )}
 
+      <CelebrationLayer />
+
       <CommandPalette
         open={paletteOpen}
         items={paletteItems}
@@ -742,47 +714,54 @@ export function Shell(props: { children: ComponentChildren }) {
           pending={chrome.pending}
           tool={chrome.tool}
           dirty={chrome.dirty}
-          note={elapsedMs !== null ? `${elapsedMs} ms scan` : undefined}
+          note={
+            openTabs.length === 0 && chrome.title === 'Workspace' && elapsedMs !== null
+              ? `${elapsedMs} ms scan`
+              : undefined
+          }
+          tabs={
+            openTabs.length > 0 ? (
+              <div class="tabstrip" role="tablist" aria-label="Open sessions">
+                {openTabs.map((tab) => {
+                  const row = rows.find((candidate) => candidate.path === tab.path)
+                  const label = row ? sessionLabel(row) : tab.label
+                  const on = activeSession === tab.path
+                  return (
+                    <div key={tab.path} class={`tab${on ? ' on' : ''}`} role="tab" aria-selected={on}>
+                      <a
+                        class="tab-hit"
+                        href={`#/?session=${encodeURIComponent(tab.path)}`}
+                        title={tab.path}
+                      >
+                        {label}
+                      </a>
+                      <button
+                        class="tab-x"
+                        aria-label={`Close ${label}`}
+                        title="Close"
+                        onClick={() => {
+                          const neighbour = neighbourOf(tab.path)
+                          closeTab(tab.path)
+                          if (on) {
+                            location.hash = neighbour
+                              ? `#/?session=${encodeURIComponent(neighbour.path)}`
+                              : '#/'
+                          }
+                        }}
+                      >
+                        <Icon name="x" size={11} />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : undefined
+          }
         />
-        {openTabs.length > 0 && (
-          <div class="tabstrip" role="tablist" aria-label="Open sessions">
-            {openTabs.map((tab) => {
-              const row = rows.find((candidate) => candidate.path === tab.path)
-              const label = row ? sessionLabel(row) : tab.label
-              const on = activeSession === tab.path
-              return (
-                <div key={tab.path} class={`tab${on ? ' on' : ''}`} role="tab" aria-selected={on}>
-                  <a
-                    class="tab-hit"
-                    href={`#/?session=${encodeURIComponent(tab.path)}`}
-                    title={tab.path}
-                  >
-                    {label}
-                  </a>
-                  <button
-                    class="tab-x"
-                    aria-label={`Close ${label}`}
-                    title="Close"
-                    onClick={() => {
-                      const neighbour = neighbourOf(tab.path)
-                      closeTab(tab.path)
-                      if (on) {
-                        location.hash = neighbour
-                          ? `#/?session=${encodeURIComponent(neighbour.path)}`
-                          : '#/'
-                      }
-                    }}
-                  >
-                    <Icon name="x" size={11} />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        )}
         <div class="canvas">{props.children}</div>
       </main>
 
-    </div>
+      </div>
+    </>
   )
 }

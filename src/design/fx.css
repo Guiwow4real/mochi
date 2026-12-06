@@ -1,0 +1,502 @@
+/* ============================================================================
+   fx.css — the whole motion layer in one place.
+
+   The four budgets from the brief:
+     content    — no looping animation, no blur; only the existing 160ms fade
+     operation  — ≤100ms press feedback, spring easing
+     environment— slow, low-contrast, state-bound (composer ring, background, status lights)
+     moments    — one-shot, skippable, ≤1s (boot scan, completion)
+
+   Everything is gated by the root `--fx` switch. Off keeps every static colour and label;
+   it only removes motion/glow, never information.
+   ========================================================================== */
+
+@property --ring-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+:root {
+  --fx: 0.55; /* the numeric strength; JS mirrors the preference here */
+  --fx-alpha: 0.55;
+  --fx-dur-1: 80ms;   /* presses */
+  --fx-dur-2: 180ms;  /* state colours */
+  --fx-dur-3: 520ms;  /* reveals */
+  --fx-loop-orbit: 4.6s;
+  --fx-loop-pulse: 3.2s;
+  --fx-loop-drift: 70s;
+}
+
+:root[data-fx='off'] {
+  --fx: 0;
+  --fx-alpha: 0;
+  --fx-dur-1: 1ms;
+  --fx-dur-2: 1ms;
+  --fx-dur-3: 1ms;
+  --fx-loop-orbit: 1ms;
+  --fx-loop-pulse: 1ms;
+  --fx-loop-drift: 1ms;
+}
+
+:root[data-fx='calm'] {
+  --fx: 0.55;
+  --fx-alpha: 0.55;
+  --fx-dur-1: 80ms;
+  --fx-dur-2: 180ms;
+  --fx-dur-3: 520ms;
+  --fx-loop-orbit: 4.6s;
+  --fx-loop-pulse: 3.2s;
+  --fx-loop-drift: 70s;
+}
+
+:root[data-fx='full'] {
+  --fx: 1;
+  --fx-alpha: 1;
+  --fx-dur-1: 100ms;
+  --fx-dur-2: 220ms;
+  --fx-dur-3: 620ms;
+  --fx-loop-orbit: 2.8s;
+  --fx-loop-pulse: 2.2s;
+  --fx-loop-drift: 42s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fx: 0;
+    --fx-alpha: 0;
+    --fx-dur-1: 1ms;
+    --fx-dur-2: 1ms;
+    --fx-dur-3: 1ms;
+      --fx-loop-orbit: 1ms;
+    --fx-loop-pulse: 1ms;
+    --fx-loop-drift: 1ms;
+  }
+  .fx-ambient,
+  .bg-canvas,
+  .cmp-glow,
+  .cmp-sweep,
+  .finish-fx {
+    display: none !important;
+  }
+}
+
+/* window unfocused / minimised: freeze every loop so an idle app is actually idle */
+:root[data-fx-paused] *,
+:root[data-fx-paused] *::before,
+:root[data-fx-paused] *::after {
+  animation-play-state: paused !important;
+}
+
+/* ── operation budget: press = compress, release = spring ─────────────────── */
+button:not(:disabled),
+.chip,
+.qbtn,
+.tool-btn {
+  transition-property: transform, background, color, border-color, box-shadow, opacity;
+  transition-duration: var(--fx-dur-1);
+  transition-timing-function: var(--mo-ease-spring);
+}
+button:not(:disabled):active,
+.chip:active,
+.qbtn:active,
+.tool-btn:active {
+  transform: scale(calc(1 - 0.035 * var(--fx)));
+}
+:root[data-fx='off'] button:not(:disabled):active,
+:root[data-fx='off'] .chip:active,
+:root[data-fx='off'] .qbtn:active,
+:root[data-fx='off'] .tool-btn:active {
+  transform: none;
+}
+
+/* ── environment layer: the composer ring ─────────────────────────────────── */
+.fx-composer {
+  position: relative;
+  isolation: isolate;
+}
+
+.cmp-glow,
+.cmp-sweep {
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.cmp-glow {
+  inset: -1.5px;
+  padding: 1.5px;
+  opacity: 0;
+  transition: opacity var(--fx-dur-2) var(--mo-ease-soft);
+  background: conic-gradient(
+    from var(--ring-angle),
+    transparent 0deg 120deg,
+    var(--accent) 170deg,
+    var(--accent-rose) 210deg,
+    transparent 260deg 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  z-index: -1;
+}
+
+/* idle: no ambient glow; the composer is allowed to be quiet */
+.fx-composer[data-fx-state='idle'] .cmp-glow {
+  opacity: 0;
+  animation: none;
+}
+
+/* thinking: one bright arc travels around the border */
+.fx-composer[data-fx-state='thinking'] .cmp-glow {
+  opacity: calc(0.35 + 0.65 * var(--fx));
+  animation:
+    fx-ring var(--fx-loop-orbit) linear infinite,
+    fx-ring-glow var(--fx-loop-orbit) ease-in-out infinite;
+}
+
+/* waiting on approval: amber, slower, unmistakably "you" not "it" */
+.fx-composer[data-fx-state='approval'] .cmp-glow {
+  background: conic-gradient(
+    from var(--ring-angle),
+    transparent 0deg 90deg,
+    var(--warn) 155deg,
+    color-mix(in srgb, var(--warn) 45%, var(--accent-rose)) 190deg,
+    transparent 250deg 360deg
+  );
+  opacity: calc(0.35 + 0.65 * var(--fx));
+  animation: fx-ring-glow var(--fx-loop-pulse) ease-in-out infinite;
+}
+
+/* error: one short shake and a soft red rim; no looping */
+.fx-composer[data-fx-state='error'] {
+  border-color: color-mix(in srgb, var(--err) 52%, var(--line-mid));
+  animation: fx-shake 380ms var(--mo-ease-spring);
+}
+.fx-composer[data-fx-state='error'] .cmp-glow {
+  background: radial-gradient(
+    130% 120% at 50% 50%,
+    color-mix(in srgb, var(--err) 36%, transparent),
+    transparent 72%
+  );
+  opacity: calc(0.22 + 0.45 * var(--fx));
+}
+
+/* complete: one green pass left to right, then static */
+.fx-composer[data-fx-state='done'] {
+  border-color: color-mix(in srgb, var(--ok) 48%, var(--line-mid));
+}
+.fx-composer[data-fx-state='done'] .cmp-glow {
+  background: radial-gradient(
+    130% 120% at 50% 50%,
+    color-mix(in srgb, var(--ok) 28%, transparent),
+    transparent 70%
+  );
+  opacity: calc(0.18 + 0.35 * var(--fx));
+}
+
+.cmp-sweep {
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 2px;
+  border-radius: var(--mo-r-pill);
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--ok) 35%, #d9ffe6 50%, var(--ok) 65%, transparent);
+  filter: blur(0.4px);
+}
+.fx-composer[data-fx-state='done'] .cmp-sweep {
+  animation: fx-sweep 820ms var(--mo-ease-soft) forwards;
+}
+
+@keyframes fx-ring {
+  to { --ring-angle: 360deg; }
+}
+@keyframes fx-ring-glow {
+  0%, 100% { filter: brightness(0.92); }
+  50% { filter: brightness(1.25); }
+}
+@keyframes fx-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-5px); }
+  36% { transform: translateX(4px); }
+  54% { transform: translateX(-3px); }
+  72% { transform: translateX(2px); }
+  88% { transform: translateX(-1px); }
+}
+@keyframes fx-sweep {
+  0% { opacity: 0; transform: translateX(-120%) scaleX(0.6); }
+  18% { opacity: calc(var(--fx-alpha) * 0.9); }
+  75% { opacity: calc(var(--fx-alpha) * 0.9); }
+  100% { opacity: 0; transform: translateX(120%) scaleX(1); }
+}
+
+:root[data-fx='off'] .fx-composer .cmp-glow,
+:root[data-fx='off'] .fx-composer .cmp-sweep,
+:root[data-fx='off'] .finish-fx {
+  display: none !important;
+}
+
+:root[data-fx='off'] .sdot,
+:root[data-fx='off'] .sdot::before {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+:root[data-fx='off'] .sdot::after { animation: none !important; }
+:root[data-fx='off'] .spin { animation: none !important; }
+:root[data-fx='off'] .sidebar.entering .nav-item,
+:root[data-fx='off'] .sidebar.entering .srow,
+:root[data-fx='off'] .sidebar.entering .sb-label {
+  animation: none !important;
+}
+:root[data-fx='off'] .ev { animation: none !important; }
+
+/* state colour survives Off; only the motion disappears */
+:root[data-fx='off'] .fx-composer[data-fx-state='approval'] {
+  border-color: color-mix(in srgb, var(--warn) 58%, var(--line-mid));
+}
+:root[data-fx='off'] .fx-composer[data-fx-state='error'] {
+  border-color: color-mix(in srgb, var(--err) 58%, var(--line-mid));
+}
+:root[data-fx='off'] .fx-composer[data-fx-state='done'] {
+  border-color: color-mix(in srgb, var(--ok) 58%, var(--line-mid));
+}
+
+/* ── environment layer: sidebar session lights ────────────────────────────── */
+.sdot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  opacity: calc(0.45 + 0.55 * var(--fx));
+}
+.sdot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-4);
+}
+.sdot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  opacity: 0;
+}
+.sdot[data-state='running']::before {
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.sdot[data-state='running']::after {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-top-color: var(--accent);
+}
+.sdot[data-state='running'][data-inview='true']::after {
+  animation: fx-orbit var(--fx-loop-orbit) linear infinite;
+}
+.sdot[data-state='approval']::before {
+  background: var(--warn);
+}
+.sdot[data-state='approval'][data-inview='true']::before {
+  animation: fx-dot-breathe var(--fx-loop-pulse) ease-in-out infinite;
+}
+.sdot[data-state='done']::before {
+  background: var(--ok);
+}
+.sdot[data-state='done'][data-inview='true'] {
+  animation: fx-dot-fade 2400ms var(--mo-ease-soft) forwards;
+}
+.sdot[data-state='error']::before {
+  background: var(--err);
+}
+@keyframes fx-orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes fx-dot-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+@keyframes fx-dot-fade {
+  0% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.7); }
+}
+
+/* ── start page: environment panel ────────────────────────────────────────── */
+.env-dash {
+  width: 100%;
+  margin: 0 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.env-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  color: var(--text-3);
+  font-size: 0.75rem;
+}
+.env-live {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-4);
+  flex: none;
+}
+.env-head[data-live='true'] .env-live {
+  background: var(--accent);
+  animation: fx-dot-breathe var(--fx-loop-pulse) ease-in-out infinite;
+}
+.env-head .env-title {
+  color: var(--text);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+.env-head .env-meta {
+  margin-left: auto;
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.env-skip {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: var(--mo-r-pill);
+  cursor: pointer;
+}
+.env-skip:hover { color: var(--text); background: var(--surface-2); }
+.env-progress {
+  height: 1px;
+  margin: 0 14px;
+  overflow: hidden;
+  background: var(--line);
+}
+.env-progress span {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  background: var(--accent);
+  transition: transform var(--fx-dur-3) var(--mo-ease-soft);
+}
+.env-dash[data-live='false'] .env-progress span {
+  background: var(--line-strong);
+}
+.env-facts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1000px) {
+  .env-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .env-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.env-fact {
+  min-width: 0;
+  padding: 12px 14px 13px;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity var(--fx-dur-3) var(--mo-ease-soft),
+    transform var(--fx-dur-3) var(--mo-ease-soft);
+}
+.env-fact[data-in='true'] { opacity: 1; transform: none; }
+:root[data-fx='off'] .env-fact { opacity: 1; transform: none; }
+.env-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-4);
+  font-size: 0.75rem;
+}
+.env-key .icon { color: var(--text-4); }
+.env-fact[data-tone='ok'] .env-key .icon { color: var(--ok); }
+.env-fact[data-tone='warn'] .env-key .icon { color: var(--warn); }
+.env-fact[data-tone='err'] .env-key .icon { color: var(--err); }
+.env-val {
+  display: block;
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.env-detail {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-4);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── event moment: task complete ───────────────────────────────────────────── */
+.finish-fx {
+  position: fixed;
+  right: 18px;
+  bottom: 78px;
+  z-index: 75;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 1px solid var(--line-mid);
+  border-radius: var(--mo-r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  pointer-events: none;
+  animation: fx-toast 1000ms var(--mo-ease-soft) forwards;
+}
+.finish-fx .finish-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.finish-fx .icon { color: var(--ok); }
+@keyframes fx-toast {
+  0% { opacity: 0; transform: translateY(5px); }
+  14% { opacity: 1; transform: translateY(0); }
+  76% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-2px); }
+}
+
+/* ── environment layer: canvas backdrop ───────────────────────────────────── */
+.bg-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: calc(0.35 + 0.65 * var(--fx));
+}
+:root[data-fx='off'] .bg-canvas { display: none; }
