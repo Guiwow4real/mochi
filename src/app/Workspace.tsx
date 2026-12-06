@@ -363,6 +363,10 @@ function EffortMenu(props: {
               <button
                 key={option.value}
                 class={tick === index ? 'on' : ''}
+                style={(() => {
+                  const percent = props.options.length > 1 ? (tick / (props.options.length - 1)) * 100 : 0
+                  return `left:calc(${percent}% + ${(8 - percent * 0.16).toFixed(2)}px)`
+                })()}
                 onClick={() => props.onPick(option.value)}
               >
                 {option.name}

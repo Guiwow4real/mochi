@@ -1335,7 +1335,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 
 /* ── reasoning effort: a track with detents, not a list ──────────────────── */
 .menu.effort {
-  width: 264px;
+  width: 300px;
   padding: 16px 16px 12px;
   cursor: default;
   text-align: center;
@@ -1426,20 +1426,23 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .mode-seg button:disabled { opacity: 0.5; cursor: default; }
 
 .effort-ticks {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 2px;
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   text-transform: lowercase;
   color: var(--text-4);
 }
 .effort-ticks button {
+  position: absolute;
+  transform: translateX(-50%);
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
   color: inherit;
+  white-space: nowrap;
   cursor: pointer;
   transition: color var(--md-motion-micro) var(--md-ease-emphasized);
 }
