@@ -289,6 +289,12 @@ function Menu(props: {
   )
 }
 
+const EFFORT_SHORT: Record<string, string> = {
+  minimal: 'min',
+  medium: 'med',
+  xhigh: 'xhi',
+}
+
 function EffortMenu(props: {
   icon: string
   label: string
@@ -301,6 +307,10 @@ function EffortMenu(props: {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const index = Math.max(0, props.options.findIndex((option) => option.value === props.value))
+  const selected = props.options[index]
+  const maxed =
+    (selected?.value ?? '').toLowerCase() === 'max' ||
+    (selected?.name ?? '').toLowerCase() === 'max'
 
   useEffect(() => {
     if (!open) return
@@ -337,7 +347,7 @@ function EffortMenu(props: {
         </svg>
       </button>
       {open && (
-        <div class="menu effort" role="dialog" aria-label={props.label}>
+        <div class="menu effort" data-max={maxed ? 'true' : 'false'} role="dialog" aria-label={props.label}>
           <div class="effort-title" key={index}>
             {props.options[index]?.name ?? props.value}
           </div>
@@ -365,11 +375,11 @@ function EffortMenu(props: {
                 class={tick === index ? 'on' : ''}
                 style={(() => {
                   const percent = props.options.length > 1 ? (tick / (props.options.length - 1)) * 100 : 0
-                  return `left:calc(${percent}% + ${(8 - percent * 0.16).toFixed(2)}px)`
+                  return `left:calc(${percent}% + ${(11 - percent * 0.22).toFixed(2)}px)`
                 })()}
                 onClick={() => props.onPick(option.value)}
               >
-                {option.name}
+                {EFFORT_SHORT[option.value] ?? option.name}
               </button>
             ))}
           </div>
