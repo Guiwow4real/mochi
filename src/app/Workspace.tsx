@@ -6,7 +6,7 @@ import { Icon } from './icons'
 import type { RunState } from './Shell'
 import { setChrome } from './chromeStore'
 import { clampUser, clampThought, needsUserClamp, needsThoughtClamp } from './clamp'
-import { agoText, projectName, sessionLabel } from './sessionMeta'
+import { projectName, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, getSnapshotRows, invalidate, useSessionStore } from './sessionStore'
 import { ConfirmDialog } from './Dialog'
 import { launch, magnetize, ripple } from './motion'
@@ -2040,7 +2040,7 @@ export function Workspace() {
                 <button
                   key={row.sessionId}
                   class="recent-row"
-                  title={row.cwd ?? row.path}
+                  title={`${sessionLabel(row)} — ${row.cwd ?? row.path}`}
                   onClick={() => {
                     location.hash = `#/?session=${encodeURIComponent(row.path)}`
                   }}
@@ -2048,7 +2048,7 @@ export function Workspace() {
                   <span class="dot ok" />
                   <span class="name">{sessionLabel(row)}</span>
                   <span class="when">
-                    {projectName(row)} · {agoText(row.modifiedMs)}
+                    {projectName(row)} · {relativeTime(row.modifiedMs)}
                   </span>
                 </button>
               ))}

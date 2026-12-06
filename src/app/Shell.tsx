@@ -517,7 +517,7 @@ export function Shell(props: { children: ComponentChildren }) {
                         <a
                           class="row-hit"
                           href={`#/?session=${encodeURIComponent(row.path)}`}
-                          title={row.cwd ?? row.path}
+                          title={`${sessionLabel(row)} — ${row.cwd ?? row.path}`}
                         >
                           <SessionDot state={runStates[row.path]} />
                           <Icon name="file" size={12} />

@@ -183,11 +183,11 @@ svg.icon {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.02em;
-  color: var(--text-4);
-  padding: 1px 4px;
+  color: var(--text-3);
+  padding: 1px 5px;
   border-radius: var(--r-xs);
-  border: 1px solid var(--line);
-  background: var(--bg);
+  border: 1px solid var(--line-mid);
+  background: var(--surface-2);
   white-space: nowrap;
 }
 
@@ -252,7 +252,7 @@ svg.icon {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-  color: var(--text-4);
+  color: var(--text-3);
   flex: none;
   white-space: nowrap;
 }
@@ -328,7 +328,7 @@ svg.icon {
   width: 100%;
   text-align: left;
   font-size: 0.75rem;
-  color: var(--text-4);
+  color: var(--text-3);
   cursor: pointer;
 }
 .srow.more:hover { background: transparent; color: var(--text-2); }

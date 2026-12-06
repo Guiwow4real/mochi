@@ -157,7 +157,7 @@ export function EnvDashboard(props: { cwd: string }) {
               <Icon name={fact.icon} size={12} />
               {fact.label}
             </span>
-            <span class="env-val">{fact.value}</span>
+            <span class="env-val" title={fact.value}>{fact.value}</span>
             <span class="env-detail" title={fact.detail}>
               {fact.detail}
             </span>

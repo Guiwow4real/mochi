@@ -39,11 +39,11 @@
 .set-note {
   display: block;
   margin-top: 2px;
+  max-width: 64ch;
   font-size: 0.75rem;
+  line-height: 1.35;
   color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .set-value { font-size: 0.75rem; color: var(--text-2); }
