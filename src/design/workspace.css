@@ -1335,8 +1335,8 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 
 /* ── reasoning effort: a track with detents, not a list ──────────────────── */
 .menu.effort {
-  width: 340px;
-  padding: 18px 16px 16px;
+  width: 320px;
+  padding: 16px 16px 14px;
   cursor: default;
   text-align: center;
 }
@@ -1361,7 +1361,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   appearance: none;
   width: 100%;
   height: 32px;
-  margin-top: 14px;
+  margin-top: 12px;
   background: none;
   cursor: pointer;
 }
@@ -1432,7 +1432,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .effort-ticks {
   position: relative;
   height: 20px;
-  margin-top: 8px;
+  margin-top: 6px;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 500;
@@ -1468,7 +1468,7 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   position: absolute;
   left: 50%;
   bottom: 0;
-  width: 13px;
+  width: 10px;
   height: 2px;
   transform: translateX(-50%);
   border-radius: 2px;
@@ -1482,15 +1482,15 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   --max-d: var(--accent-2);
   border-color: color-mix(in srgb, var(--accent) 78%, var(--line-mid));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent),
-    0 0 24px -12px color-mix(in srgb, var(--accent) 62%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent),
+    0 0 18px -10px color-mix(in srgb, var(--accent) 56%, transparent);
 }
 .menu.effort[data-max='true'] .effort-title {
   background: linear-gradient(90deg, var(--max-a), var(--max-b), var(--max-c), var(--max-d));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 50%, transparent));
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 46%, transparent));
 }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-runnable-track {
   background-image:
@@ -1504,9 +1504,9 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
 .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
   background: #ffffff;
   box-shadow:
-    0 2px 9px rgb(0 0 0 / 0.4),
-    0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent),
-    0 0 17px 3px color-mix(in srgb, var(--accent) 42%, transparent);
+    0 2px 7px rgb(0 0 0 / 0.38),
+    0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent),
+    0 0 13px 2px color-mix(in srgb, var(--accent) 38%, transparent);
   animation: effort-max-thumb 620ms var(--mo-ease-spring);
 }
 @keyframes effort-max-thumb {
@@ -1524,9 +1524,9 @@ dialog.dialog:not([open]) { opacity: 0; transform: scale(0.98); }
   .menu.effort[data-max='true'] .effort-title { filter: none; }
   .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
     box-shadow:
-      0 2px 8px rgb(0 0 0 / 0.22),
-      0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent),
-      0 0 14px 2px color-mix(in srgb, var(--accent) 28%, transparent);
+      0 2px 7px rgb(0 0 0 / 0.2),
+      0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent),
+      0 0 11px 1px color-mix(in srgb, var(--accent) 26%, transparent);
   }
 }
 :root[data-fx='off'] .menu.effort[data-max='true'] input[type='range']::-webkit-slider-thumb {
