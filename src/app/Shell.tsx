@@ -79,6 +79,7 @@ export function Shell(props: { children: ComponentChildren }) {
     hasEnteredOnce = true
   }, [])
   const navRef = useRef<HTMLElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const { projects, rows, loading, elapsedMs } = useSessionStore()
   const runStates = useSessionStates()
@@ -326,6 +327,7 @@ export function Shell(props: { children: ComponentChildren }) {
         <div class="sb-search">
           <Icon name="search" size={12} />
           <input
+            ref={searchRef}
             type="search"
             value={query}
             placeholder="Search sessions"
@@ -363,6 +365,20 @@ export function Shell(props: { children: ComponentChildren }) {
               }
             }}
           />
+          {query && (
+            <button
+              class="sb-clear"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => {
+                setQuery('')
+                setCursor(-1)
+                searchRef.current?.focus()
+              }}
+            >
+              <Icon name="x" size={11} />
+            </button>
+          )}
         </div>
 
         <nav class="sb-scroll" ref={navRef} aria-label="Sessions">

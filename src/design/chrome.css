@@ -142,8 +142,22 @@ svg.icon {
   font-family: var(--font-ui);
   font-size: 0.75rem;
 }
-.sb-search input::placeholder { color: var(--text-4); }
+.sb-search input::placeholder { color: var(--text-3); }
 .sb-search input::-webkit-search-cancel-button { display: none; }
+.sb-clear {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.sb-clear:hover { background: var(--surface-3); color: var(--text); }
 
 .sb-scroll {
   flex: 1;

@@ -2,7 +2,7 @@
  * Extensions: the three machine-level things the agent inherits — skills, MCP servers and
  * rule files. Toggling edits the real files OMP reads; the browser build uses demo data.
  */
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Icon } from './icons'
 import { setChrome } from './chromeStore'
 import { readSetting } from './memory'
@@ -31,6 +31,7 @@ export function Extensions() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editor, setEditor] = useState<EditorTarget | null>(null)
+  const filterRef = useRef<HTMLInputElement>(null)
 
   const load = async () => {
     setLoading(true)
@@ -304,11 +305,31 @@ export function Extensions() {
         <div class="ext-search">
           <Icon name="search" size={12} />
           <input
+            ref={filterRef}
             value={query}
             placeholder="Filter extensions"
             aria-label="Filter extensions"
             onInput={(event) => setQuery((event.currentTarget as HTMLInputElement).value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setQuery('')
+                ;(event.currentTarget as HTMLInputElement).blur()
+              }
+            }}
           />
+          {query && (
+            <button
+              class="ext-clear"
+              aria-label="Clear filter"
+              title="Clear filter"
+              onClick={() => {
+                setQuery('')
+                filterRef.current?.focus()
+              }}
+            >
+              <Icon name="x" size={11} />
+            </button>
+          )}
         </div>
         <span class="ext-summary">
           {enabled} of {total} enabled
