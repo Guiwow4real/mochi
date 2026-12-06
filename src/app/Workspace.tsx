@@ -208,9 +208,10 @@ function Menu(props: {
     <div class="menu-wrap" ref={ref}>
       <button
         class={`approval${open ? ' open' : ''}${props.compact ? ' compact' : ''}`}
+        data-value={props.value}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={props.label}
+        title={props.value === 'yolo' ? 'YOLO: commands run without prompts' : props.label}
         disabled={props.disabled}
         onClick={() => {
           if (!open) props.onOpen?.()

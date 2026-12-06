@@ -39,7 +39,7 @@ svg.icon {
 
 /* ── sidebar ─────────────────────────────────────────────────────────────── */
 .sidebar {
-  width: 16rem;
+  width: clamp(16rem, 18vw, 17.5rem);
   flex: none;
   background: var(--bg-sunken);
   border-right: 1px solid var(--line);

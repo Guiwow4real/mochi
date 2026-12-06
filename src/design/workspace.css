@@ -324,6 +324,8 @@
 .approval .icon { color: var(--text-3); }
 .approval .chev { color: var(--text-4); }
 .approval.on { color: var(--accent-2); }
+.approval[data-value='yolo'] { color: var(--warn); }
+.approval[data-value='yolo'] .icon { color: var(--warn); }
 
 /* secondary agent controls: value only, mono-ish, no icon */
 .approval.compact { padding: 0 6px; font-family: var(--font-mono); font-size: 0.75rem; }
