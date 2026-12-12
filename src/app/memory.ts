@@ -40,8 +40,7 @@ export function rememberLast(href: string, label: string) {
   }
 }
 
-export function lastSession(): { href: string; label: string; at: number } | null {
-  try {
+export function lastSession(): { href: string; label: string; at: number } | null {  try {
     const raw = localStorage.getItem(LAST_KEY)
     if (!raw) return null
     if (raw.startsWith('{')) return JSON.parse(raw) as { href: string; label: string; at: number }
@@ -49,6 +48,30 @@ export function lastSession(): { href: string; label: string; at: number } | nul
   } catch {
     return null
   }
+}
+
+/**
+ * The start screen offers "Continue · <title>" from `mochi.last-session`. A deleted transcript
+ * would leave that chip pointing at nothing, so the delete path calls this.
+ */export function forgetLastSession(path: string) {
+  try {
+    const last = lastSession()
+    if (!last) return
+    if (last.href.includes(encodeURIComponent(path))) localStorage.removeItem(LAST_KEY)
+  } catch {
+    /* private mode */
+  }
+}
+
+const SIDEBAR_KEY = 'sidebar'
+
+/** The sidebar is open unless it was explicitly closed: a fresh install shows the session list. */
+export function readSidebarOpen(): boolean {
+  return readSetting(SIDEBAR_KEY) !== '0'
+}
+
+export function writeSidebarOpen(open: boolean) {
+  writeSetting(SIDEBAR_KEY, open ? '1' : '0')
 }
 
 export function memoryKeyFor(target: { session?: string | null; project?: string | null }): string {
@@ -185,12 +208,19 @@ export function writeOpenRunKeys(sessionKey: string, keys: string[]) {
   }
 }
 
-const SESSIONS_KEY = 'mochi.session-cache'
+const SESSIONS_KEY = 'mochi.session-cache.v4'
 const SESSIONS_MAX = 12
 const EVENTS_MAX = 120
 const TEXT_MAX = 2000
 
-export type CachedEvent = { kind: string; text: string }
+export type CachedEvent = {
+  kind: string
+  text: string
+  /** tool call / result correlation and display metadata when the event is a tool */
+  id?: string
+  name?: string
+  status?: string
+}
 
 type SessionCache = Record<string, { events: CachedEvent[]; at: number }>
 
@@ -214,6 +244,9 @@ export function writeSessionEvents(path: string, events: CachedEvent[]) {
     events: events.slice(-EVENTS_MAX).map((event) => ({
       kind: event.kind,
       text: event.text.length > TEXT_MAX ? event.text.slice(0, TEXT_MAX) : event.text,
+      id: event.id,
+      name: event.name,
+      status: event.status,
     })),
     at: Date.now(),
   }

@@ -6,12 +6,17 @@
 .extensions {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   padding: 30px clamp(24px, 4vw, 52px) 64px;
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
 }
+.ext-head,
+.ext-toolbar,
+.ext-error { flex: none; }
 
 .ext-head {
   display: flex;
@@ -220,6 +225,27 @@
 @media (max-width: 1080px) {
   .ext-grid { grid-template-columns: 1fr; }
   .ext-list { max-height: 380px; }
+}
+
+/* Wide windows keep the page still: the three lists scroll inside their own columns instead
+   of adding a second, page-level scrollbar at the far right of the window. */
+@media (min-width: 1081px) {
+  .extensions { overflow: hidden; }
+  .ext-grid {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .ext-section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ext-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
 }
 
 

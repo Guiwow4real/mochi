@@ -96,7 +96,7 @@ export function Extensions() {
 
   const toggle = async (kind: Kind, item: ExtensionSkill | ExtensionMcp | ExtensionRule) => {
     const next = !item.enabled
-    const key = kind === 'rules' ? `rule:${item.path}` : `${kind}:${item.name}`
+    const key = kind === 'rules' ? `rule:${(item as ExtensionRule).path}` : `${kind}:${item.name}`
     setBusy(key)
     setError(null)
     try {

@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { Icon } from './icons'
 import type { RunState } from './Shell'
 import { setChrome } from './chromeStore'
-import { clampUser, clampThought, needsUserClamp, needsThoughtClamp } from './clamp'
+import { clampUser, capThought, thoughtHint, needsUserClamp } from './clamp'
 import { projectName, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, getSnapshotRows, invalidate, useSessionStore } from './sessionStore'
 import { ConfirmDialog } from './Dialog'
@@ -32,6 +32,9 @@ import { EnvDashboard } from './EnvDashboard'
 import { RotatingHero } from './RotatingHero'
 import { celebrate } from './celebrate'
 import { setSessionState } from './runStore'
+import { SessionInspector } from './SessionInspector'
+import { readSessionConfig } from './inspector'
+import { setInspectorAvailable, setInspectorOpen, useInspector } from './inspectorStore'
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -64,10 +67,41 @@ type Block =
   | { kind: 'error'; id: string; text: string }
   | { kind: 'footer'; id: string; text: string }
 
+type TailEvent = { kind: string; text: string; id?: string; name?: string; status?: string }
+
 type Status = 'idle' | 'starting' | 'ready' | 'running' | 'exited'
 type Usage = { used: number; size: number; cost: number; currency: string }
 type PlanEntry = { content: string; status: string; priority?: string }
 type ConfigOption = { id: string; name?: string; currentValue?: string; options?: Array<{ value: string; name?: string; description?: string }> }
+type ConfigId = 'model' | 'mode' | 'thinking'
+/** A pick made while looking at a session that is not attached to the engine yet. */
+type PendingConfig = { path: string; values: Partial<Record<ConfigId, string>> }
+
+/** ACP v1 calls the key `id`, v2 calls it `configId`; the rest of the window only sees `id`. */
+function normalizeConfigOptions(raw: unknown): ConfigOption[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const id = typeof entry.id === 'string' ? entry.id : typeof entry.configId === 'string' ? entry.configId : ''
+    if (!id) return []
+    const offered = Array.isArray(entry.options)
+      ? entry.options.flatMap((choice) => {
+          if (!isRecord(choice) || typeof choice.value !== 'string') return []
+          return [{
+            value: choice.value,
+            name: typeof choice.name === 'string' ? choice.name : undefined,
+            description: typeof choice.description === 'string' ? choice.description : undefined,
+          }]
+        })
+      : undefined
+    return [{
+      id,
+      name: typeof entry.name === 'string' ? entry.name : undefined,
+      currentValue: typeof entry.currentValue === 'string' ? entry.currentValue : undefined,
+      options: offered,
+    }]
+  })
+}
 
 let counter = 0
 const nextId = () => `b${++counter}`
@@ -142,12 +176,15 @@ function Menu(props: {
   disabled?: boolean
   compact?: boolean
   searchable?: boolean
+  facets?: string[]
+  wide?: boolean
   onOpen?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [active, setActive] = useState(-1)
   const [query, setQuery] = useState('')
+  const [facet, setFacet] = useState('all')
   const ref = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -166,16 +203,20 @@ function Menu(props: {
   useEffect(() => {
     if (!open) return
     setActive(props.options.findIndex((option) => option.value === props.value))
+    setQuery('')
+    setFacet('all')
     listRef.current?.focus()
   }, [open])
 
   const needle = query.trim().toLowerCase()
+  const inFacet =
+    facet === 'all' ? props.options : props.options.filter((option) => option.note === facet)
   const options = needle
-    ? props.options.filter(
+    ? inFacet.filter(
         (option) =>
           option.name.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle),
       )
-    : props.options
+    : inFacet
   const move = (delta: number) => {
     setActive((index) => {
       // clamp against the FILTERED list: a typed query can shrink it below the full set
@@ -226,7 +267,7 @@ function Menu(props: {
       </button>
       {open && (
         <div
-          class={`menu${closing ? ' closing' : ''}`}
+          class={`menu${closing ? ' closing' : ''}${props.wide ? ' wide' : ''}`}
           role="listbox"
           aria-label={props.label}
           tabindex={0}
@@ -246,6 +287,37 @@ function Menu(props: {
             }
           }}
         >
+          {props.facets && props.facets.length > 0 && (
+            <div class="menu-facets" role="group" aria-label="Providers">
+              <button
+                type="button"
+                class={facet === 'all' ? 'on' : ''}
+                aria-pressed={facet === 'all'}
+                onKeyDown={(event) => event.stopPropagation()}
+                onClick={() => {
+                  setFacet('all')
+                  setActive(0)
+                }}
+              >
+                All
+              </button>
+              {props.facets.map((provider) => (
+                <button
+                  type="button"
+                  key={provider}
+                  class={facet === provider ? 'on' : ''}
+                  aria-pressed={facet === provider}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    setFacet(provider)
+                    setActive(0)
+                  }}
+                >
+                  {provider}
+                </button>
+              ))}
+            </div>
+          )}
           {props.searchable && (
             <input
               class="menu-search"
@@ -270,7 +342,11 @@ function Menu(props: {
               }}
             />
           )}
-          {options.length === 0 && <div class="menu-hint">reading the model list…</div>}
+          {options.length === 0 && (
+            <div class="menu-hint">
+              {props.facets ? 'No models for this provider' : 'reading the model list…'}
+            </div>
+          )}
           {options.map((option, index) => (
             <button
               key={option.value}
@@ -418,6 +494,30 @@ const TOOL_VERB: Record<string, string> = {
   eval: 'Evaluated',
 }
 
+/** Disk replay stores arguments as JSON; show the useful path/pattern, not the whole object. */
+function summarizeTool(name: string, raw: string): string {
+  const body = raw.trim().startsWith(name) ? raw.trim().slice(name.length).trim() : raw.trim()
+  if (!body) return ''
+  let value = body
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown>
+    value = String(
+      parsed.path ??
+        parsed.file_path ??
+        parsed.pattern ??
+        parsed.i ??
+        parsed.intent ??
+        parsed.query ??
+        parsed.description ??
+        parsed.command ??
+        body,
+    )
+  } catch {
+    /* arguments may be a plain string */
+  }
+  return value.replace(/\s+/g, ' ').trim().slice(0, 72)
+}
+
 const STATUS_TEXT: Record<string, string> = {
   pending: 'queued',
   in_progress: 'running',
@@ -467,15 +567,17 @@ export function Workspace() {
   /** Escape hides the suggestion list without clearing the typed slash token. */
   const [cmdHidden, setCmdHidden] = useState(false)
   const [usage, setUsage] = useState<Usage | null>(null)
-  const [model, setModel] = useState<string>(() => readSetting('model') ?? '')
-  const [configOptions, setConfigOptions] = useState<ConfigOption[]>(() => {
+  const cachedOptions = useMemo(() => {
     try {
-      const cached = readSetting('config')
-      return cached ? (JSON.parse(cached) as ConfigOption[]) : []
+      return normalizeConfigOptions(JSON.parse(readSetting('config') ?? '[]'))
     } catch {
       return []
     }
-  })
+  }, [])
+  const [model, setModel] = useState<string>(
+    () => cachedOptions.find((entry) => entry.id === 'model')?.currentValue ?? readSetting('model') ?? '',
+  )
+  const [configOptions, setConfigOptions] = useState<ConfigOption[]>(cachedOptions)
   const [mode, setMode] = useState<string>(() => readSetting('mode') ?? '')
   const [thinking, setThinking] = useState<string>(() => readSetting('thinking') ?? '')
   const [recruiting, setRecruiting] = useState(false)
@@ -491,7 +593,9 @@ export function Workspace() {
   const [windowSize, setWindowSize] = useState(PAGE_BLOCKS)
   const [plan, setPlan] = useState<PlanEntry[]>([])
   const [planOpen, setPlanOpen] = useState(true)
-  const [sideOpen, setSideOpen] = useState(() => readSetting('inspector') !== 'closed')
+  const inspector = useInspector()
+  const sideOpen = inspector.open
+  const closeInspector = useCallback(() => setInspectorOpen(false), [])
   const [dismissedPermission, setDismissedPermission] = useState<string | null>(null)
   const pendingPermissionIdRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
@@ -512,6 +616,8 @@ export function Workspace() {
   const celebrateArmedRef = useRef(false)
   const [celebrating, setCelebrating] = useState(false)
   const [unseen, setUnseen] = useState(0)
+  const [inspectorRefresh, setInspectorRefresh] = useState(0)
+  const [liveSessionId, setLiveSessionId] = useState<string | null>(null)
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(readOpenRunKeys(memoryKey).map((key) => [key, true])),
   )
@@ -536,6 +642,17 @@ export function Workspace() {
     if (targetRef.project) return index.rows.find((row) => (row.cwd ?? row.dir) === targetRef.project)
     return undefined
   }, [index.rows, targetRef])
+
+  // the caption switch only exists while a conversation is on screen
+  useEffect(() => {
+    setInspectorAvailable(Boolean(targetRow))
+  }, [targetRow])
+  useEffect(() => () => setInspectorAvailable(false), [])
+
+  useEffect(() => {
+    previewPathRef.current = targetRow?.path ?? null
+    configTouchedRef.current = false
+  }, [targetRow?.path])
 
   // default project: the folder the user picked stays put; otherwise the newest session's
   // cwd, so "continue where I left off" is one keystroke
@@ -661,6 +778,10 @@ export function Workspace() {
   /** While true, ACP updates are the replay of history we already painted from disk. */
   const replayingRef = useRef(false)
   const resumedRef = useRef(false)
+  /** A session preview fills the pills from disk; a user pick must win over that read. */
+  const configTouchedRef = useRef(false)
+  const previewPathRef = useRef<string | null>(null)
+  const pendingConfigRef = useRef<PendingConfig>({ path: '', values: {} })
 
   useEffect(() => {
     if (!isTauri) return
@@ -719,6 +840,16 @@ export function Workspace() {
             }]
           }),
         )
+      } else if (type === 'config_option_update') {
+        const options = normalizeConfigOptions(update.configOptions)
+        if (options.length > 0) {
+          adoptOptions(options)
+          const current = options.find((entry) => entry.id === 'model')?.currentValue
+          if (current) writeSetting('model', current)
+        }
+      } else if (type === 'current_mode_update') {
+        const next = typeof update.currentModeId === 'string' ? update.currentModeId : ''
+        if (next) setMode(next)
       } else if (type === 'usage_update') {
         const cost = isRecord(update.cost) ? update.cost : {}
         setUsage({
@@ -786,6 +917,27 @@ export function Workspace() {
     return () => disposers.forEach((fn) => fn())
   }, [append, appendTo, upsertTool])
 
+  /** Mirror what the engine says the session is using, not a global preference. A brand-new
+   *  session may instead start from the stored choice after `applyStored` has sent it. */
+  const adoptOptions = useCallback((raw: unknown, preferStored = false) => {
+    if (!Array.isArray(raw)) return
+    const options = normalizeConfigOptions(raw)
+    setConfigOptions(options)
+    writeSetting('config', JSON.stringify(options))
+    const pick = (id: string) => {
+      const option = options.find((entry) => entry.id === id)
+      if (preferStored) {
+        const wanted = readSetting(id)
+        const offered = option?.options?.map((choice) => choice.value) ?? []
+        if (wanted && (offered.length === 0 || offered.includes(wanted))) return wanted
+      }
+      return option?.currentValue ?? ''
+    }
+    setModel(pick('model'))
+    setMode(pick('mode'))
+    setThinking(pick('thinking'))
+  }, [])
+
   /** Hands the session to the engine. The agent replays it, so the timeline refills itself. */
   const attach = useCallback(
     async (row: { sessionId: string; cwd: string | null; path: string }, fromDisk = false) => {
@@ -796,17 +948,27 @@ export function Workspace() {
         await invoke('acp_start', { approval })
         if (!fromDisk) setBlocks([])
         replayingRef.current = fromDisk
-        const loaded = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
-          'acp_load',
-          { sessionId: row.sessionId, cwd: projectCwd },
-        )
-        setConfigOptions(loaded.configOptions ?? [])
-        writeSetting('config', JSON.stringify(loaded.configOptions ?? []))
-        await applyStored(loaded.configOptions ?? [])
-        const modelOption = loaded.configOptions?.find((option) => option.id === 'model')
-        if (modelOption?.currentValue) setModel(modelOption.currentValue)
-        const modeOption = loaded.configOptions?.find((option) => option.id === 'mode')
-        if (modeOption?.currentValue) setMode(modeOption.currentValue)
+        const loaded = await invoke<{ configOptions?: unknown }>('acp_load', {
+          sessionId: row.sessionId,
+          cwd: projectCwd,
+        })
+        // resume/replay already carries the session's model, mode, and thinking level;
+        // applying global defaults here would overwrite the conversation we just opened
+        adoptOptions(loaded.configOptions)
+        const pending = pendingConfigRef.current
+        if (pending.path === row.path) {
+          pendingConfigRef.current = { path: '', values: {} }
+          for (const [id, value] of Object.entries(pending.values) as Array<[ConfigId, string]>) {
+            try {
+              await invoke('acp_set_config', { configId: id, value })
+            } catch (e) {
+              append({ kind: 'error', id: nextId(), text: String(e) })
+            }
+          }
+          if (pending.values.model) setModel(pending.values.model)
+          if (pending.values.mode) setMode(pending.values.mode)
+          if (pending.values.thinking) setThinking(pending.values.thinking)
+        }
         attachedSession = row.path
         setStatus('ready')
 
@@ -830,7 +992,7 @@ export function Workspace() {
         endBusy('engine')
       }
     },
-    [append, approval, cwd],
+    [append, approval, adoptOptions, cwd],
   )
 
   /** OMP may move the conversation to a new file; follow it so the window never shows a dead one. */
@@ -859,14 +1021,62 @@ export function Workspace() {
 
   // Resuming: the agent replays the session as updates, so the timeline fills itself.
   useEffect(() => {
-    if (resumedRef.current || !targetRow || !isTauri) return
+    if (resumedRef.current || !targetRow) return
     resumedRef.current = true
+    if (!isTauri) {
+      setCwd(targetRow.cwd ?? '/demo/mochi')
+      setBlocks([
+        { kind: 'user', id: 'demo-u1', text: sessionLabel(targetRow) },
+        {
+          kind: 'thought',
+          id: 'demo-th1',
+          text: [
+            'The inspector should carry **real** session facts, not decoration. Context window comes from live ACP usage; when that is missing the JSONL totals plus an inferred window are the fallback.',
+            '',
+            '- cache hit is a share of prompt tokens',
+            '- cost accumulates across turns',
+            '',
+            '```ts',
+            'const ctxPct = Math.round((ctxUsed / ctxWindow) * 100)',
+            '```',
+          ].join('\n'),
+        },
+        {
+          kind: 'tool',
+          id: 'demo-t1',
+          name: 'read',
+          title: 'src/app/Workspace.tsx',
+          status: 'completed',
+          locations: [`${targetRow.cwd ?? '/demo/mochi'}/src/app/Workspace.tsx`],
+        },
+        {
+          kind: 'assistant',
+          id: 'demo-a1',
+          text: 'Session preview in browser demo mode. Open the inspector on the right to check Context Window, Folder, Cache hit, Costs, Git diff, and File Viewer.',
+        },
+      ])
+      setStatus('ready')
+      return
+    }
     const projectCwd = targetRow.cwd ?? cwd
     setCwd(projectCwd)
+    configTouchedRef.current = false
+    previewPathRef.current = targetRow.path
     rememberLast(
       `#/?session=${encodeURIComponent(targetRow.path)}`,
       sessionLabel(targetRow),
     )
+    // the engine knows these only after attach; the session file already records them, so
+    // the model and reasoning pills match the conversation the moment it appears
+    void readSessionConfig(targetRow.path)
+      .then((config) => {
+        if (!config || configTouchedRef.current || previewPathRef.current !== targetRow.path) return
+        if (config.model) setModel(config.model)
+        setThinking(config.thinking ?? '')
+      })
+      .catch(() => {
+        /* the file can disappear between the index scan and this read */
+      })
 
     // paint from disk first (~20 ms), then attach the engine in the background: sending is
     // instant and the model list is known before the first message
@@ -874,36 +1084,66 @@ export function Workspace() {
     const cached = readSessionEvents(targetRow.path)
     if (cached && cached.length > 0) {
       tailRef.current = cached
-      setBlocks(
-        cached
-          .filter((event) => event.kind !== 'state')
-          .map((event, index) => eventToBlock(event, `c${index}`)),
-      )
+      setBlocks(toTimeline(cached, 'c'))
       setStatus('ready')
     }
     void previewTranscript(targetRow)
   }, [targetRow])
 
-  /** One SessionEvent → one Block, without merging: used when replacing a whole timeline. */
-  const eventToBlock = useCallback((event: { kind: string; text: string }, id: string): Block => {
+  /** One SessionEvent → one Block. Tool results are merged into their call by `toTimeline`. */
+  const eventToBlock = useCallback((event: TailEvent, id: string): Block => {
     if (event.kind === 'user') return { kind: 'user', id, text: clampText(event.text) }
     if (event.kind === 'thought') return { kind: 'thought', id, text: clampText(event.text) }
-    if (event.kind === 'tool') {
+    if (event.kind === 'tool_result') {
       return {
         kind: 'tool',
-        id,
-        name: 'tool',
-        title: event.text.split('\n')[0].slice(0, 72),
-        status: 'completed',
-        output: event.text,
+        id: event.id ?? id,
+        name: (event.name ?? 'tool').toLowerCase(),
+        title: '',
+        status: event.status === 'failed' ? 'failed' : 'completed',
+        output: clampText(event.text),
+      }
+    }
+    if (event.kind === 'tool') {
+      const rawText = event.text.trim()
+      const rawName = event.name ?? rawText.split(/\s+/)[0] ?? 'tool'
+      const name = rawName.toLowerCase()
+      const args = rawText.startsWith(rawName) ? rawText.slice(rawName.length).trim() : ''
+      return {
+        kind: 'tool',
+        id: event.id ?? id,
+        name,
+        title: summarizeTool(name, args),
+        status: event.status === 'failed' ? 'failed' : 'completed',
+        input: args ? clampText(args) : undefined,
       }
     }
     return { kind: 'assistant', id, text: clampText(event.text) }
   }, [])
 
+  /** Fold a disk/live batch: a result updates the tool call with the same id instead of
+   *  becoming a second row. Old caches have no ids, so each such event still stands alone. */
+  const toTimeline = useCallback((events: TailEvent[], prefix: string): Block[] => {
+    const out: Block[] = []
+    events.forEach((event, index) => {
+      if (event.kind === 'state' || event.kind === 'config') return
+      const block = eventToBlock(event, `${prefix}${index}`)
+      if (event.kind === 'tool_result' && event.id && block.kind === 'tool') {
+        const at = out.findIndex((candidate) => candidate.kind === 'tool' && candidate.id === block.id)
+        if (at >= 0) {
+          out[at] = { ...(out[at] as Extract<Block, { kind: 'tool' }>), output: block.output, status: block.status }
+          return
+        }
+      }
+      out.push(block)
+    })
+    return out
+  }, [eventToBlock])
+
   /** One SessionEvent → one Block, merged with the previous block when the kind matches. */
-  const mergeEvent = useCallback((list: Block[], event: { kind: string; text: string }): Block[] => {
+  const mergeEvent = useCallback((list: Block[], event: TailEvent): Block[] => {
     if (!event.text) return list
+    if (event.kind === 'config') return list
     if (event.kind === 'state') {
       // mochi-bridge entries: the CLI's turn state, shown in the pill rather than the timeline
       if (event.text.startsWith('tool ')) {
@@ -918,24 +1158,30 @@ export function Workspace() {
       }
       return list
     }
+    if (event.kind === 'tool_result' && event.id) {
+      const at = list.findIndex((block) => block.kind === 'tool' && block.id === event.id)
+      if (at >= 0) {
+        const next = [...list]
+        next[at] = {
+          ...(next[at] as Extract<Block, { kind: 'tool' }>),
+          output: clampText(event.text),
+          status: event.status === 'failed' ? 'failed' : 'completed',
+        }
+        return next
+      }
+    }
+
     const kind =
-      event.kind === 'tool' ? 'tool'
+      event.kind === 'tool' || event.kind === 'tool_result' ? 'tool'
       : event.kind === 'thought' ? 'thought'
       : event.kind === 'user' ? 'user'
       : 'assistant'
 
     if (kind === 'tool') {
-      return bound([
-        ...list,
-        {
-          kind: 'tool',
-          id: nextId(),
-          name: 'tool',
-          title: event.text.split('\n')[0].slice(0, 72),
-          status: 'completed',
-          output: event.text,
-        } as Block,
-      ])
+      if (event.id && list.some((block) => block.kind === 'tool' && block.id === event.id)) {
+        return list
+      }
+      return bound([...list, eventToBlock(event, nextId())])
     }
 
     const last = list[list.length - 1]
@@ -946,7 +1192,7 @@ export function Workspace() {
       return next
     }
     return bound([...list, { kind, id: nextId(), text: clampText(event.text) } as Block])
-  }, [])
+  }, [eventToBlock])
 
   // CLI ⇄ Mochi live sync. The Rust follower tails the same session file and pushes only
   // appended lines, so a CLI turn appears without waiting for the 700 ms fallback poll.
@@ -958,25 +1204,32 @@ export function Workspace() {
     let unlisten: (() => void) | undefined
     void listen<{
       path: string
-      events: Array<{ kind: string; text: string }>
+      events: TailEvent[]
       reset: boolean
     }>('session://append', (event) => {
       if (!live || event.payload.path !== path) return
       // when Mochi owns the engine, ACP already streams these events
       if (attachedSession === path) return
       const incoming = event.payload.events ?? []
+      const transcript = incoming.filter((entry) => entry.kind !== 'config')
+      for (const entry of incoming) {
+        if (entry.kind !== 'config' || !entry.text) continue
+        if (entry.name === 'model') {
+          setModel(entry.text)
+          writeSetting('model', entry.text)
+        } else if (entry.name === 'thinking') {
+          setThinking(entry.text)
+          writeSetting('thinking', entry.text)
+        }
+      }
       if (event.payload.reset) {
         tailRef.current = incoming.slice(-60)
-        setBlocks(
-          incoming
-            .filter((entry) => entry.kind !== 'state')
-            .map((entry, index) => eventToBlock(entry, `f${Date.now()}-${index}`)),
-        )
+        setBlocks(toTimeline(incoming, `f${Date.now()}-`))
         return
       }
       if (incoming.length === 0) return
       tailRef.current = [...tailRef.current, ...incoming].slice(-60)
-      setBlocks((list) => incoming.reduce(mergeEvent, list))
+      setBlocks((list) => transcript.reduce(mergeEvent, list))
     }).then((fn) => {
       if (!live) {
         fn()
@@ -990,30 +1243,13 @@ export function Workspace() {
       unlisten?.()
       void invoke('session_follow', { path: null }).catch(() => {})
     }
-  }, [targetRow?.path, eventToBlock, mergeEvent])
+  }, [targetRow?.path, toTimeline, mergeEvent])
 
   const previewTranscript = useCallback(async (row: { path: string; sessionId: string; cwd: string | null; title: string | null }) => {
     beginBusy('session')
     try {
-      const events = await invoke<Array<{ kind: string; text: string }>>('session_tail', { path: row.path, limit: 300 })
-      setBlocks(
-        events.filter((event) => event.kind !== 'state').map((event, index) => {
-          const id = `p${index}`
-          if (event.kind === 'user') return { kind: 'user', id, text: event.text } as Block
-          if (event.kind === 'thought') return { kind: 'thought', id, text: event.text } as Block
-          if (event.kind === 'tool') {
-            return {
-              kind: 'tool',
-              id,
-              name: 'tool',
-              title: event.text.split('\n')[0].slice(0, 72),
-              status: 'completed',
-              output: event.text,
-            } as Block
-          }
-          return { kind: 'assistant', id, text: event.text } as Block
-        }),
-      )
+      const events = await invoke<TailEvent[]>('session_tail', { path: row.path, limit: 300 })
+      setBlocks(toTimeline(events, 'p'))
       tailRef.current = events.slice(-60)
       writeSessionEvents(row.path, events)
       if (status === 'idle' || status === 'starting') setStatus('ready')
@@ -1046,7 +1282,7 @@ export function Workspace() {
    * the two windows show one conversation. A poll is stateless: it cannot miss an event, and a
    * rewritten file is detected by the overlap dropping to zero.
    */
-  const tailRef = useRef<Array<{ kind: string; text: string }>>([])
+  const tailRef = useRef<TailEvent[]>([])
 
 
   useEffect(() => {
@@ -1061,7 +1297,7 @@ export function Workspace() {
     const tick = async () => {
       if (busyRef.current) return
       try {
-        const events = await invoke<Array<{ kind: string; text: string }>>('session_tail', {
+        const events = await invoke<TailEvent[]>('session_tail', {
           path,
           limit: 60,
         })
@@ -1119,33 +1355,21 @@ export function Workspace() {
         setStatus('starting')
         const info = await invoke<{ sessionId?: string | null }>('acp_start', { approval })
         if (!info.sessionId) {
-          const session = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
-            'acp_new',
-            { cwd },
-          )
-          setConfigOptions(session.configOptions ?? [])
-          writeSetting('config', JSON.stringify(session.configOptions ?? []))
-          await applyStored(session.configOptions ?? [])
-          const modelOption = session.configOptions?.find((option) => option.id === 'model')
-          if (modelOption?.currentValue) setModel(modelOption.currentValue)
-          const modeOption = session.configOptions?.find((option) => option.id === 'mode')
-          if (modeOption?.currentValue) setMode(modeOption.currentValue)
+          const session = await invoke<{ configOptions?: unknown }>('acp_new', { cwd })
+          const options = normalizeConfigOptions(session.configOptions)
+          await applyStored(options)
+          adoptOptions(options, true)
+          attachedSession = 'new'
         }
       } else if (status === 'idle' || status === 'exited') {
         setStatus('starting')
         await invoke('acp_start', { approval })
-        const session = await invoke<{ configOptions?: Array<{ id: string; currentValue?: string }> }>(
-          'acp_new',
-          { cwd },
-        )
+        const session = await invoke<{ configOptions?: unknown }>('acp_new', { cwd })
         newSessionRef.current = 'open'
-        setConfigOptions(session.configOptions ?? [])
-        writeSetting('config', JSON.stringify(session.configOptions ?? []))
-        await applyStored(session.configOptions ?? [])
-        const modelOption = session.configOptions?.find((option) => option.id === 'model')
-        if (modelOption?.currentValue) setModel(modelOption.currentValue)
-        const modeOption = session.configOptions?.find((option) => option.id === 'mode')
-        if (modeOption?.currentValue) setMode(modeOption.currentValue)
+        attachedSession = 'new'
+        const options = normalizeConfigOptions(session.configOptions)
+        await applyStored(options)
+        adoptOptions(options, true)
       }
       replayingRef.current = false
       append({ kind: 'user', id: nextId(), text })
@@ -1154,7 +1378,15 @@ export function Workspace() {
       setStatus('running')
       const id = await invoke<number>('acp_prompt', { text })
       promptIdRef.current = id
-      if (targetRow) setTimeout(() => void adoptEngineSession(targetRow.sessionId), 1200)
+      if (targetRow) {
+        setTimeout(() => void adoptEngineSession(targetRow.sessionId), 1200)
+      } else {
+        void invoke<string | null>('acp_session_id')
+          .then((sid) => {
+            if (sid) setLiveSessionId(sid)
+          })
+          .catch(() => {})
+      }
     } catch (e) {
       celebrateArmedRef.current = false
       append({ kind: 'error', id: nextId(), text: String(e) })
@@ -1288,6 +1520,27 @@ export function Workspace() {
     if (inputRef.current) grow(inputRef.current)
   }, [draft])
 
+  // the palette hands a slash-selected skill back to whichever composer is mounted
+  useEffect(() => {
+    const onInsert = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text
+      if (!text) return
+      const element = inputRef.current
+      const start = element?.selectionStart ?? 0
+      const end = element?.selectionEnd ?? start
+      setDraft((previous) => previous.slice(0, start) + text + previous.slice(end))
+      requestAnimationFrame(() => {
+        if (!element) return
+        element.focus()
+        const caret = start + text.length
+        element.setSelectionRange(caret, caret)
+        grow(element)
+      })
+    }
+    window.addEventListener('mochi:insert', onInsert)
+    return () => window.removeEventListener('mochi:insert', onInsert)
+  }, [])
+
   // the launch screen is a composer first: land with the caret in it, cold start and
   // "New session" alike (a remount is a fresh mount)
   useEffect(() => {
@@ -1325,17 +1578,18 @@ export function Workspace() {
     setRecruiting(true)
     try {
       await invoke('acp_start', { approval })
-      const session = await invoke<{ configOptions?: ConfigOption[] }>('acp_new', { cwd })
-      const options = session.configOptions ?? []
-      setConfigOptions(options)
-      writeSetting('config', JSON.stringify(options))
+      const session = await invoke<{ configOptions?: unknown }>('acp_new', { cwd })
+      newSessionRef.current = 'open'
+      attachedSession = 'new'
+      const options = normalizeConfigOptions(session.configOptions)
       await applyStored(options)
+      adoptOptions(options, true)
     } catch (e) {
       append({ kind: 'error', id: nextId(), text: String(e) })
     } finally {
       setRecruiting(false)
     }
-  }, [approval, append, applyStored, configOptions.length, cwd])
+  }, [adoptOptions, approval, append, applyStored, configOptions.length, cwd])
 
   const optionsOf = useCallback(
     (id: string) =>
@@ -1354,19 +1608,34 @@ export function Workspace() {
 
   /** Any config option follows the same path: remember locally, tell the agent. */
   const pickConfig = useCallback(
-    async (id: string, value: string) => {
+    async (id: ConfigId, value: string) => {
+      configTouchedRef.current = true
       if (id === 'model') setModel(value)
       if (id === 'mode') setMode(value)
       if (id === 'thinking') setThinking(value)
       writeSetting(id, value)
-      if (!isTauri || attachedSession === null) return
+      if (!isTauri) return
+      const attachedToView =
+        status !== 'exited' &&
+        (targetRow ? attachedSession === targetRow.path : attachedSession === 'new')
+      if (!attachedToView) {
+        // a preview is read-only; the pick is applied right after the session is attached,
+        // so it cannot be silently undone by the session's stored config
+        const path = targetRow?.path ?? ''
+        const current = pendingConfigRef.current
+        pendingConfigRef.current = {
+          path,
+          values: { ...(current.path === path ? current.values : {}), [id]: value },
+        }
+        return
+      }
       try {
         await invoke('acp_set_config', { configId: id, value })
       } catch (e) {
         append({ kind: 'error', id: nextId(), text: String(e) })
       }
     },
-    [append],
+    [append, status, targetRow],
   )
 
   const modelOptions = useMemo(() => {
@@ -1378,18 +1647,15 @@ export function Workspace() {
     }))
   }, [configOptions])
 
-  /** Changing the model talks to the agent; before the engine is attached we set it after. */
+  const modelProviders = useMemo(
+    () => [...new Set(modelOptions.map((option) => option.note).filter(Boolean))].sort() as string[],
+    [modelOptions],
+  )
+
+  /** The model is one more config option, so it shares the attach-aware path. */
   const pickModel = useCallback(
-    async (value: string) => {
-      setModel(value)
-      if (!isTauri || attachedSession === null) return
-      try {
-        await invoke('acp_set_config', { configId: 'model', value })
-      } catch (e) {
-        append({ kind: 'error', id: nextId(), text: String(e) })
-      }
-    },
-    [append],
+    (value: string) => pickConfig('model', value),
+    [pickConfig],
   )
 
   /** One line of execution facts for the strip: how many calls, how many failed, how long. */
@@ -1558,6 +1824,18 @@ export function Workspace() {
   }
 
   const busy = status === 'running' || status === 'starting'
+  const wasBusyRef = useRef(false)
+  useEffect(() => {
+    if (wasBusyRef.current && !busy) {
+      setInspectorRefresh((count) => count + 1)
+    }
+    wasBusyRef.current = busy
+  }, [busy])
+  const inspectorSessionRow = useMemo(() => {
+    if (targetRow) return targetRow
+    if (!liveSessionId) return undefined
+    return index.rows.find((row) => row.sessionId === liveSessionId)
+  }, [targetRow, liveSessionId, index.rows])
   pendingPermissionIdRef.current =
     blocks.find((block) => block.kind === 'permission' && !block.answered)?.id ?? null
   const pendingCount = blocks.filter(
@@ -1669,11 +1947,12 @@ export function Workspace() {
             busy
               ? 'working — press stop to interrupt'
               : dock
-                ? 'Reply, or steer the run…'
-                : 'Describe the task. Enter to send, Shift+Enter for a new line.'
+                ? 'Reply, or steer the run… Type / for skills.'
+                : 'Describe the task. Type / for skills · Enter to send.'
           }
           value={draft}
           aria-label="Message the agent"
+          data-mochi-composer="true"
           ref={inputRef}
           onInput={(e) => {
             const element = e.currentTarget as HTMLTextAreaElement
@@ -1757,11 +2036,23 @@ export function Workspace() {
           label="Model"
           value={model}
           options={modelOptions}
+          facets={modelProviders}
+          wide
           disabled={busy || recruiting}
           searchable
           onOpen={() => void ensureCatalog()}
           onPick={(value) => void pickModel(value)}
         />
+        {thinkingOptions.length > 0 && (
+          <EffortMenu
+            icon="zap"
+            label="Reasoning"
+            value={thinkingValue}
+            options={thinkingOptions}
+            disabled={busy}
+            onPick={(value) => void pickConfig('thinking', value)}
+          />
+        )}
         {modeOptions.length > 0 && (
           <div class="mode-seg" role="group" aria-label="Mode">
             <button
@@ -1787,39 +2078,6 @@ export function Workspace() {
               Plan
             </button>
           </div>
-        )}
-        {thinkingOptions.length > 0 && (
-          <EffortMenu
-            icon="zap"
-            label="Reasoning"
-            value={thinkingValue}
-            options={thinkingOptions}
-            disabled={busy}
-            onPick={(value) => void pickConfig('thinking', value)}
-          />
-        )}
-        <button
-          class="tool-btn"
-          aria-label="Commands"
-          title="Commands (Ctrl K)"
-          onClick={() => window.dispatchEvent(new CustomEvent('mochi:palette'))}
-        >
-          <Icon name="terminal" size={14} />
-        </button>
-        {dock && (
-          <button
-            class={`tool-btn${sideOpen ? ' on' : ''}`}
-            aria-label="Inspector"
-            aria-pressed={sideOpen}
-            title="Inspector"
-            onClick={() => {
-              const next = !sideOpen
-              setSideOpen(next)
-              writeSetting('inspector', next ? 'open' : 'closed')
-            }}
-          >
-            <Icon name="grid" size={14} />
-          </button>
         )}
         <span class="spacer" />
         {!dock && <span class="kbd">Enter</span>}
@@ -2199,12 +2457,11 @@ export function Workspace() {
                 }
                 if (block.kind === 'thought') {
                   const live = index === shown.length - 1 && (status === 'running' || status === 'starting')
-                  // finished reasoning collapses to its first lines; live thinking stays open
-                  const over = needsThoughtClamp(block.text)
-                  const open = live || !over || !!expanded[block.id]
-                  const body = clampThought(block.text, !!expanded[block.id], live)
+                  // Live reasoning is worth watching; finished reasoning is a footnote, so it is a
+                  // single chevron plus one dim line until the reader asks for it.
+                  const open = live ? expanded[block.id] !== false : expanded[block.id] === true
                   return (
-                    <div key={block.id} class={`ev${dimmed ? ' ev-dim' : ''}`}>
+                    <div key={block.id} class={`ev ev-thought${dimmed ? ' ev-dim' : ''}`}>
                       <div class="ev-gut">
                         {live ? (
                           <Icon name="load" size={14} />
@@ -2213,20 +2470,24 @@ export function Workspace() {
                         )}
                       </div>
                       <div class="ev-body">
-                        <div class="ev-kicker">
+                        <button
+                          type="button"
+                          class="think-hd"
+                          aria-expanded={open}
+                          title={open ? 'Collapse reasoning' : 'Expand reasoning'}
+                          onClick={() =>
+                            setExpanded((map) => ({ ...map, [block.id]: !open }))
+                          }
+                        >
+                          <Icon name="chevright" size={11} />
                           <span class="who">Thinking</span>
-                          {over && !live && (
-                            <button
-                              class="qbtn show-more"
-                              onClick={() =>
-                                setExpanded((map) => ({ ...map, [block.id]: !map[block.id] }))
-                              }
-                            >
-                              {open ? 'Show less' : `Show all ${block.text.length.toLocaleString()} chars`}
-                            </button>
-                          )}
-                        </div>
-                        <div class="think">{body}</div>
+                          {!open && <span class="think-hint">{thoughtHint(block.text)}</span>}
+                        </button>
+                        {open && (
+                          <div class="think">
+                            <Markdown text={capThought(block.text)} />
+                          </div>
+                        )}
                       </div>
                     </div>
                   )
@@ -2402,126 +2663,29 @@ export function Workspace() {
           </div>
           </div>
 
-          <aside class={`side${sideOpen ? '' : ' closed'}`} aria-label="Inspector">
-            <div class="side-section">
-              <div class="side-h">Run</div>
-              <dl class="side-list">
-                <div><dt>status</dt><dd>{status === 'idle' ? 'idle' : status}</dd></div>
-                <div><dt>model</dt><dd class="mono">{model || '—'}</dd></div>
-                <div><dt>mode</dt><dd>{mode || 'default'}</dd></div>
-                <div><dt>reasoning</dt><dd>{thinkingValue || '—'}</dd></div>
-                {toolStats && (
-                  <div><dt>tools</dt><dd class="mono">{toolStats.count}{toolStats.running > 0 ? ' · running' : ''}</dd></div>
-                )}
-                {toolStats && toolStats.failed > 0 && (
-                  <div><dt>failed</dt><dd class="mono bad">{toolStats.failed}</dd></div>
-                )}
-                {toolStats && toolStats.elapsed > 0 && (
-                  <div><dt>time</dt><dd class="mono">{(toolStats.elapsed / 1000).toFixed(1)}s</dd></div>
-                )}
-                {contextPct !== null && (
-                  <div>
-                    <dt>context</dt>
-                    <dd class="mono" title={`${usage?.used.toLocaleString()} of ${usage?.size.toLocaleString()} tokens`}>
-                      {contextPct}%
-                    </dd>
-                  </div>
-                )}
-                {targetRow && (
-                  <div>
-                    <dt>session</dt>
-                    <dd class="mono" title="Session file size">
-                      {(targetRow.size / (1024 * 1024)).toFixed(1)} MB
-                    </dd>
-                  </div>
-                )}
-                {usage && (
-                  <div>
-                    <dt>cost</dt>
-                    <dd class="mono">{usage.cost.toFixed(3)}{usage.currency ? ` ${usage.currency}` : ''}</dd>
-                  </div>
-                )}
-              </dl>
-              {contextPct !== null && (
-                <div
-                  class={`side-meter${contextPct >= 85 ? ' bad' : contextPct >= 60 ? ' warn' : ''}`}
-                  role="meter"
-                  aria-label="Context window used"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={contextPct}
-                >
-                  <span
-                    class="side-meter-fill"
-                    style={`transform:scaleX(${Math.min(1, Math.max(0, (contextPct ?? 0) / 100))})`}
-                  />
-                </div>
-              )}
-              {lastUserText && !busy && lastTurnFailed && (
-                <button
-                  class="b ghost side-cta"
-                  title={lastUserText.slice(0, 120)}
-                  onClick={() => void sendText(lastUserText)}
-                >
-                  Retry last prompt
-                </button>
-              )}
-            </div>
-
-            {touchedFiles.length > 0 && (
-              <div class="side-section">
-                <div class="side-h">
-                  Files
-                  <span class="side-count">{touchedFiles.length}</span>
-                </div>
-                <ul class="side-files">
-                  {touchedFiles.map((file) => {
-                    const relative =
-                      cwd && file.path.startsWith(cwd)
-                        ? file.path.slice(cwd.length).replace(/^[\\/]/, '')
-                        : file.path
-                    return (
-                      <li key={file.path} class={file.ok ? '' : 'bad'} title={file.path}>
-                        <Icon name="file" size={11} />
-                        <span class="name">{relative}</span>
-                        {file.count > 1 && <span class="count">{file.count}</span>}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )}
-
-            {plan.length > 0 && (
-              <div class="side-section">
-                <div class="side-h">
-                  Plan
-                  <span class="side-count">
-                    {plan.filter((entry) => entry.status === 'completed').length}/{plan.length}
-                  </span>
-                </div>
-                <ol class="side-plan">
-                  {plan.map((entry, index) => (
-                    <li class={entry.status} key={`${index}-${entry.content.slice(0, 12)}`}>
-                      {entry.status === 'completed' ? (
-                        <Icon name="check" size={11} />
-                      ) : entry.status === 'in_progress' ? (
-                        <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
-                          <use href="#i-load" />
-                        </svg>
-                      ) : (
-                        <span class="plan-dot" />
-                      )}
-                      <span>{entry.content}</span>
-                      {entry.priority && entry.priority !== 'medium' && (
-                        <span class="plan-pri">{entry.priority}</span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-          </aside>
+          <SessionInspector
+            open={sideOpen}
+            sessionPath={inspectorSessionRow?.path ?? previewRow?.path}
+            sessionTitle={inspectorSessionRow?.title?.trim() || sessionTitle}
+            cwd={cwd}
+            status={status}
+            model={model}
+            mode={mode}
+            thinking={thinkingValue}
+            usage={usage}
+            toolStats={toolStats}
+            touchedFiles={touchedFiles}
+            plan={plan}
+            fileSizeBytes={inspectorSessionRow?.size ?? previewRow?.size}
+            lastUserText={lastUserText}
+            lastTurnFailed={lastTurnFailed}
+            busy={busy}
+            refreshKey={inspectorRefresh}
+            onRetry={() => {
+              if (lastUserText) void sendText(lastUserText)
+            }}
+            onClose={closeInspector}
+          />
         </div>
       )}
       <ConfirmDialog

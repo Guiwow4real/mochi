@@ -1,11 +1,19 @@
 /**
- * Unit checks for the timeline clamps: user pastes and finished thinking must render
- * bounded until the reader asks for more, and live thinking must never collapse.
+ * Unit checks for the timeline clamps: user pastes render bounded until the reader asks for
+ * more, and opened reasoning is bounded too, because it renders as markdown.
  * Node 24 runs *.test.mts natively: node --test src/app/
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { USER_CLAMP, THOUGHT_CLAMP, clampUser, clampThought, needsUserClamp, needsThoughtClamp } from './clamp.ts'
+import {
+  USER_CLAMP,
+  THOUGHT_RENDER_MAX,
+  THOUGHT_HINT_MAX,
+  clampUser,
+  capThought,
+  thoughtHint,
+  needsUserClamp,
+} from './clamp.ts'
 
 const bigUser = 'x'.repeat(USER_CLAMP + 500)
 const small = 'short prompt'
@@ -26,16 +34,24 @@ test('needsUserClamp marks exactly the oversized', () => {
   assert.equal(needsUserClamp(small), false)
 })
 
-test('finished thinking collapses; live thinking never does', () => {
-  const big = 'y'.repeat(THOUGHT_CLAMP + 100)
-  const cut = clampThought(big, false, false)
-  assert.ok(cut.length < big.length)
+test('opened reasoning past the render cap is cut, with an ellipsis instead of silence', () => {
+  const big = 'y'.repeat(THOUGHT_RENDER_MAX + 500)
+  const cut = capThought(big)
+  assert.ok(cut.length < big.length + 4)
   assert.ok(cut.endsWith('…'))
-  assert.equal(clampThought(big, false, true), big, 'live stays open')
-  assert.equal(clampThought(big, true, false), big, 'expanded stays open')
+  assert.ok(cut.startsWith('y'.repeat(100)))
 })
 
-test('short thinking renders whole in any state', () => {
-  assert.equal(clampThought(small, false, false), small)
-  assert.equal(needsThoughtClamp(small), false)
+test('reasoning under the cap renders whole', () => {
+  const small = 'The user wants the inspector to stay put.'
+  assert.equal(capThought(small), small)
+})
+
+test('the collapsed hint is the first real line, shortened', () => {
+  assert.equal(thoughtHint('\n\n  first real line  \nsecond'), 'first real line')
+  const long = 'z'.repeat(THOUGHT_HINT_MAX + 20)
+  const hint = thoughtHint(long)
+  assert.equal(hint.length, THOUGHT_HINT_MAX + 1)
+  assert.ok(hint.endsWith('…'))
+  assert.equal(thoughtHint(''), '')
 })

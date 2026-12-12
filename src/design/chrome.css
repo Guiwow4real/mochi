@@ -35,17 +35,27 @@ svg.icon {
   height: 100vh;
   overflow: hidden;
   background: transparent;
+  --sb-w: clamp(16rem, 18vw, 17.5rem);
 }
 
 /* ── sidebar ─────────────────────────────────────────────────────────────── */
 .sidebar {
-  width: clamp(16rem, 18vw, 17.5rem);
+  width: var(--sb-w);
   flex: none;
   background: var(--bg-sunken);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Sliding by margin keeps the contents at their real width: a width animation would reflow
+     every project row and every label on the way out. */
+  transition: margin-left 190ms var(--md-ease-emphasized), opacity 130ms linear;
+}
+
+.app.sb-hidden .sidebar {
+  margin-left: calc(-1 * var(--sb-w));
+  opacity: 0;
+  pointer-events: none;
 }
 
 .sb-top {
@@ -107,6 +117,15 @@ svg.icon {
     color var(--md-motion-micro) var(--md-ease-emphasized);
 }
 .wbtn:hover { background: var(--surface-2); color: var(--text-2); }
+
+/* The sidebar switch sits at the title bar's leading edge, in line with the caption buttons. */
+.sidebar-toggle {
+  margin: 0 6px 0 8px;
+  flex: none;
+  color: var(--text-4);
+  -webkit-app-region: no-drag;
+}
+.sidebar-toggle:hover { color: var(--text); }
 
 .sb-search {
   position: relative;
@@ -709,7 +728,43 @@ svg.icon {
   -webkit-app-region: no-drag;
 }
 .tb-right .wbtn { width: 28px; height: 1.75rem; }
+.tb-right .inspector-toggle {
+  margin-right: 3px;
+  border-radius: var(--r-xs);
+  transition: background 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+.tb-right .inspector-toggle .icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 220ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+.tb-right .inspector-glyph-fill {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+.tb-right .inspector-toggle.on {
+  background: var(--accent-bg);
+  color: var(--accent-2);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.tb-right .inspector-toggle.on .inspector-glyph { transform: translateX(-0.5px); }
+.tb-right .inspector-toggle.on .inspector-glyph-fill { opacity: 0.45; }
 .tb-right .close:hover { background: var(--err); color: #fff; }
+:root[data-fx='off'] .tb-right .inspector-toggle,
+:root[data-fx='off'] .tb-right .inspector-toggle .icon {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-right .inspector-toggle,
+  .tb-right .inspector-toggle .icon { transition: none; }
+}
 
 .canvas {
   flex: 1;
@@ -717,6 +772,23 @@ svg.icon {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Route changes enter, they do not slide the whole window: 6px is enough to read as motion. */
+.route-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: route-in 200ms var(--ease-out) both;
+}
+@keyframes route-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-fx='off'] .route-page { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .route-page { animation: none; }
 }
 
 /* sidebar chrome speaks the same family as the hero; mono is for code only */
@@ -783,6 +855,9 @@ svg.icon {
   cursor: pointer;
 }
 .ctx button:hover { background: var(--surface-3); color: var(--text); }
+/* destructive: red only on the words and icon, so the row still reads as part of the menu */
+.ctx button.danger { color: var(--err); }
+.ctx button.danger:hover { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
 
 /* ── corner busy indicator: appears only for work that takes a beat ──────── */
 .busy {

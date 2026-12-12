@@ -162,11 +162,12 @@ export async function runChecks(): Promise<CheckResult[]> {
   )
   const ramp = findAll('[data-testid="ramp-primary"] > *')
   expect('s1.ramp10', '10-shade contract for tooling', ramp.length === 10, ramp.length, 10)
+  const rampAnchor = ramp[6] as HTMLElement | undefined
   expect(
     's1.anchor',
     'Shade 6 equals the light-scheme primary',
-    (ramp[6]?.dataset.hex ?? '').toLowerCase() === (window.__mochiLightPrimary ?? '').toLowerCase(),
-    ramp[6]?.dataset.hex ?? '',
+    (rampAnchor?.dataset.hex ?? '').toLowerCase() === (window.__mochiLightPrimary ?? '').toLowerCase(),
+    rampAnchor?.dataset.hex ?? '',
     window.__mochiLightPrimary ?? '',
   )
   const roles = countRoles()

@@ -36,6 +36,12 @@ export function TitleBar(props: {
   tool?: string
   dirty?: boolean
   note?: string
+  inspectorOpen?: boolean
+  inspectorAvailable?: boolean
+  onToggleInspector?: () => void
+  /** The sidebar's own switch lives here, so it is reachable when the sidebar is gone. */
+  sidebarOpen?: boolean
+  onToggleSidebar?: () => void
   /** Open session tabs live in the title bar itself, not in a second strip below it. */
   tabs?: ComponentChildren
 }) {
@@ -158,6 +164,17 @@ export function TitleBar(props: {
         act('maximize')
       }}
     >
+      <button
+        class={`wbtn sidebar-toggle${props.sidebarOpen ? ' on' : ''}`}
+        data-caption
+        aria-label="Toggle sidebar"
+        aria-pressed={!!props.sidebarOpen}
+        title={`${props.sidebarOpen ? 'Hide' : 'Show'} sidebar (Ctrl+B)`}
+        onClick={props.onToggleSidebar}
+      >
+        <Icon name="panel" size={14} />
+      </button>
+
       {!props.tabs && (
         <div class="crumbs" data-tauri-drag-region>
           {props.project && (
@@ -180,6 +197,22 @@ export function TitleBar(props: {
       {pill}
 
       <div class="tb-right" data-caption>
+        {props.inspectorAvailable && (
+          <button
+            class={`wbtn inspector-toggle${props.inspectorOpen ? ' on' : ''}`}
+            data-caption
+            aria-label="Toggle inspector"
+            aria-pressed={props.inspectorOpen}
+            title={props.inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+            onClick={() => props.onToggleInspector?.()}
+          >
+            <svg class="icon inspector-glyph" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+              <path d="M10 2.5v11" />
+              <path class="inspector-glyph-fill" d="M10.5 3h2.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-2.5z" />
+            </svg>
+          </button>
+        )}
         <button
           class="wbtn"
           data-caption

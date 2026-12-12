@@ -231,6 +231,8 @@ export function WindowedRows(props: {
 export function CommandPalette(props: {
   open: boolean
   items: Array<{ id: string; label: string; group: string; hint?: string }>
+  /** Slash opens the palette for skills, so start on that group once it loads. */
+  initialGroup?: string
   onPick: (id: string) => void
   onClose: () => void
   /** What the list says when nothing matches; the fixture teaches prompts, the shell navigates. */
@@ -245,7 +247,13 @@ export function CommandPalette(props: {
     if (!dialog) return
     if (props.open && !dialog.open) dialog.showModal()
     if (!props.open && dialog.open) dialog.close()
-    if (props.open) { setQuery(''); setActive(0) }
+    if (props.open) {
+      setQuery('')
+      const index = props.initialGroup
+        ? props.items.findIndex((item) => item.group === props.initialGroup)
+        : 0
+      setActive(Math.max(0, index))
+    }
   }, [props.open])
 
   // search the whole palette row, not just the label: "ctrl n" finds New session and
@@ -256,7 +264,13 @@ export function CommandPalette(props: {
       ? true
       : [i.label, i.group, i.hint ?? ''].some((field) => field.toLowerCase().includes(needle)),
   )
-  const visible = matches.slice(0, 8)
+  const visible = matches.slice(0, 12)
+
+  useEffect(() => {
+    if (!props.open || !props.initialGroup) return
+    const index = visible.findIndex((item) => item.group === props.initialGroup)
+    if (index >= 0) setActive(index)
+  }, [props.open, props.initialGroup, props.items])
 
   return (
     <dialog
@@ -272,7 +286,7 @@ export function CommandPalette(props: {
         aria-expanded="true"
         aria-controls="palette-list"
         aria-activedescendant={visible[active] ? `pm-${visible[active].id}` : undefined}
-        placeholder="Go to, run, open…"
+        placeholder="Search sessions, skills, actions…"
         value={query}
         spellcheck={false}
         autocomplete="off"

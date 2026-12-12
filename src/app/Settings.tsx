@@ -6,14 +6,34 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { invoke } from '@tauri-apps/api/core'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { Icon } from './icons'
 import { setChrome } from './chromeStore'
 import { ACCENT_IDS, applyTokens, buildPalette, getAccent, setAccent } from '../design/palette'
 import { readSetting, writeSetting } from './memory'
+import {
+  BACKGROUND_EXTENSIONS,
+  backgroundKind,
+  readBackground,
+  readBackgroundDim,
+  writeBackground,
+  writeBackgroundDim,
+  type BackgroundSpec,
+} from './background'
 import { ensureIndex, useSessionStore, invalidate } from './sessionStore'
 import { useFx } from './fx'
+import { readWeSync, writeWeSync } from './wallpaperEngine'
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+/** Mirrors `we::WeWallpaper` in src-tauri/src/we.rs. */
+type WeWallpaper = {
+  running: boolean
+  path?: string | null
+  title?: string | null
+  kind?: string | null
+  reason?: string | null
+}
 
 type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -46,6 +66,12 @@ function humanSize(bytes: number): string {
 export function Settings() {
   const [theme, setTheme] = useState<ThemeMode>((readSetting('theme') as ThemeMode) ?? 'system')
   const [accent, setAccentState] = useState<string>(getAccent())
+  const [bg, setBg] = useState<BackgroundSpec | null>(() => readBackground())
+  const [dim, setDim] = useState<number>(() => Math.round(readBackgroundDim() * 100))
+  // Wallpaper Engine is only asked once per visit: the answer is a process scan plus a file read.
+  const [we, setWe] = useState<WeWallpaper | null>(null)
+  const [weNote, setWeNote] = useState<string | null>(null)
+  const [weSync, setWeSyncState] = useState<boolean>(() => readWeSync())
   const fx = useFx()
   const [approval, setApproval] = useState(readSetting('approval') ?? 'always-ask')
   const [paths, setPaths] = useState<{ sessionsRoot?: string; configRoot?: string; sessionsRootExists?: boolean }>({})
@@ -56,6 +82,21 @@ export function Settings() {
     invoke<{ sessionsRoot: string; configRoot: string; sessionsRootExists: boolean }>('omp_paths')
       .then(setPaths)
       .catch(() => {})
+  }, [])
+
+  // Wallpaper Engine: one probe on arrival. If it is running the row appears; the button mirrors
+  // whatever it is currently showing, which is a file on disk, so no capture and no re-encode.
+  useEffect(() => {
+    if (!isTauri) return
+    let live = true
+    invoke<WeWallpaper>('we_wallpaper')
+      .then((state) => {
+        if (live) setWe(state)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
   }, [])
 
   // follow the OS while the mode is "system"
@@ -81,6 +122,41 @@ export function Settings() {
     writeSetting('accent', id)
     setAccent(id)
     applyTokens(buildPalette())
+  }
+
+  const chooseBackground = async () => {
+    try {
+      const picked = await openDialog({
+        multiple: false,
+        title: 'Choose a background image or video',
+        filters: [{ name: 'Image or video', extensions: BACKGROUND_EXTENSIONS }],
+      })
+      if (typeof picked !== 'string' || !picked || !backgroundKind(picked)) return
+      writeBackground(picked)
+      setBg(readBackground())
+    } catch {
+      /* the picker is a Tauri capability; a browser build simply has none */
+    }
+  }
+
+  const clearBackground = () => {
+    writeBackground(null)
+    setBg(null)
+    setWeNote(null)
+  }
+
+  const syncFromWallpaperEngine = () => {
+    if (!we?.path || !we.kind) return
+    writeBackground(we.path)
+    setBg(readBackground())
+    const name = we.title || we.path.split(/[\\/]/).pop() || 'wallpaper'
+    setWeNote(`Mirrored “${name}”.`)
+  }
+
+  const chooseDim = (value: number) => {
+    setDim(value)
+    writeBackgroundDim(value / 100)
+    setBg(readBackground())
   }
 
   // YOLO is a two-click switch: arm, then confirm within 4s — no accidental full-auto
@@ -176,6 +252,93 @@ export function Settings() {
               ))}
             </div>
           </div>
+
+          <div class="set-row">
+            <div class="set-label">
+              Background
+              <span class="set-note">
+                An image or a short video behind the window — Wallpaper Engine exports work.
+                The file is streamed from disk rather than loaded into memory, and a video
+                pauses whenever Mochi is hidden or unfocused; Motion = Off leaves one still frame.
+              </span>
+            </div>
+            <div class="set-bg">
+              <span class={`set-bg-name t-mono${bg ? '' : ' empty'}`} title={bg?.path ?? ''}>
+                {bg ? bg.path.split(/[\\/]/).pop() || bg.path : 'None'}
+              </span>
+              <button class="qbtn" onClick={() => void chooseBackground()}>
+                <Icon name="folder" size={12} />
+                {bg ? 'Change…' : 'Choose…'}
+              </button>
+              {bg && (
+                <button class="qbtn" onClick={clearBackground}>
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          {bg && (
+            <div class="set-row">
+              <div class="set-label">
+                Dim
+                <span class="set-note">
+                  How much of the wallpaper shows through. Lower is calmer and keeps text legible.
+                </span>
+              </div>
+              <div class="set-bg">
+                <input
+                  class="set-range"
+                  type="range"
+                  min="0"
+                  max="90"
+                  step="5"
+                  value={dim}
+                  aria-label="Background dimness"
+                  onInput={(event) => chooseDim(Number((event.currentTarget as HTMLInputElement).value))}
+                />
+                <span class="set-value t-mono">{dim}%</span>
+              </div>
+            </div>
+          )}
+
+          {we?.running && (
+            <div class="set-row">
+              <div class="set-label">
+                Wallpaper Engine
+                <span class="set-note">
+                  {weNote ??
+                    we.reason ??
+                    (we.title
+                      ? `Showing “${we.title}”. Mirrors that file directly — nothing is captured or re-encoded.`
+                      : 'Running, but no wallpaper is selected.')}
+                </span>
+              </div>
+              <div class="set-bg">
+                <label class="set-check" title="Re-check Wallpaper Engine every 5 seconds and follow its wallpaper">
+                  <input
+                    type="checkbox"
+                    checked={weSync}
+                    onChange={(event) => {
+                      const on = (event.currentTarget as HTMLInputElement).checked
+                      setWeSyncState(on)
+                      writeWeSync(on)
+                    }}
+                  />
+                  Realtime Sync
+                </label>
+                <button
+                  class="qbtn"
+                  disabled={!we.path}
+                  title={we.path ?? 'Wallpaper Engine is showing a scene or web wallpaper'}
+                  onClick={syncFromWallpaperEngine}
+                >
+                  <Icon name="sync" size={12} />
+                  Sync now
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <section class="set-section">

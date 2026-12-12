@@ -11,5 +11,8 @@ pub mod scan;
 pub mod watch;
 
 pub use follow::{new_target, set_target, spawn as spawn_follower, Target};
-pub use scan::{scan, session_detail, session_tail, ScanCache, ScanReport, SessionDetail, SessionEvent, TailCache};
+pub use scan::{
+    scan, session_config, session_detail, session_metrics, session_tail, ScanCache, ScanReport,
+    SessionConfig, SessionDetail, SessionEvent, SessionMetrics, TailCache,
+};
 pub use watch::spawn_watcher;

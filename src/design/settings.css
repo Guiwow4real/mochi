@@ -107,6 +107,55 @@
   border: 1px solid var(--line-mid);
 }
 
+/* background: a file name that must not push the buttons out of the row */
+.set-bg {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 46%;
+  min-width: 0;
+}
+.set-bg-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+.set-bg-name.empty { color: var(--text-4); }
+.set-range {
+  width: 132px;
+  accent-color: var(--accent);
+}
+
+/* a checkbox that reads as a control, not as body copy */
+.set-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  /* the label never wraps and never gives up width to its neighbour */
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mo-r-pill);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.set-check:hover { border-color: var(--line-mid); color: var(--text); }
+.set-check input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 @media (max-width: 820px) {
   .settings { padding: 20px 16px 32px; }
   .set-row { flex-wrap: wrap; }

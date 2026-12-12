@@ -2,6 +2,7 @@
 
 mod acp;
 mod index;
+mod we;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,12 @@ fn resolve_roots() -> (PathBuf, PathBuf) {
 }
 
 #[tauri::command]
-fn omp_paths(state: State<AppState>) -> serde_json::Value {
+async fn we_wallpaper() -> we::WeWallpaper {
+    we::current()
+}
+
+#[tauri::command]
+fn omp_paths(state: State<'_, AppState>) -> serde_json::Value {
     serde_json::json!({
         "sessionsRoot": state.sessions_root.display().to_string(),
         "configRoot": state.config_root.display().to_string(),
@@ -52,8 +58,9 @@ fn window_drag(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn sessions_scan(state: State<AppState>) -> index::ScanReport {
-    index::scan(&state.sessions_root, &state.scan_cache)
+async fn sessions_scan(state: State<'_, AppState>) -> Result<index::ScanReport, String> {
+    // async on purpose: a 971 MB walk on the IPC thread freezes the window while it runs
+    Ok(index::scan(&state.sessions_root, &state.scan_cache))
 }
 
 /* ── environment dashboard: read-only discovery ────────────────────────────
@@ -269,7 +276,11 @@ fn collect_agents(config_root: &Path) -> Vec<AgentInfo> {
 }
 
 #[tauri::command]
-fn env_scan(state: State<AppState>, cwd: String) -> EnvReport {
+async fn env_scan(state: State<'_, AppState>, cwd: String) -> Result<EnvReport, String> {
+    Ok(env_probe(state, cwd))
+}
+
+fn env_probe(state: State<AppState>, cwd: String) -> EnvReport {
     let started = Instant::now();
     let config_root = state.config_root.clone();
     let rules = collect_rules(&cwd, &config_root);
@@ -426,7 +437,11 @@ fn ext_rules(cwd: &str, config_root: &Path) -> Vec<ExtRule> {
 }
 
 #[tauri::command]
-fn extensions_scan(state: State<AppState>, cwd: String) -> ExtensionsReport {
+async fn extensions_scan(state: State<'_, AppState>, cwd: String) -> Result<ExtensionsReport, String> {
+    Ok(extensions_probe(state, cwd))
+}
+
+fn extensions_probe(state: State<AppState>, cwd: String) -> ExtensionsReport {
     ExtensionsReport {
         skills: ext_skills(&state.config_root),
         mcp: ext_mcp(&state.config_root),
@@ -505,8 +520,8 @@ fn toggle_rule(path: &str, enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn extension_toggle(
-    state: State<AppState>,
+async fn extension_toggle(
+    state: State<'_, AppState>,
     kind: String,
     name: Option<String>,
     path: Option<String>,
@@ -561,8 +576,8 @@ fn write_mcp(config_root: &Path, value: &serde_json::Value) -> Result<(), String
 }
 
 #[tauri::command]
-fn extension_read(
-    state: State<AppState>,
+async fn extension_read(
+    state: State<'_, AppState>,
     kind: String,
     path: Option<String>,
     name: Option<String>,
@@ -589,8 +604,8 @@ fn extension_read(
 }
 
 #[tauri::command]
-fn extension_save(
-    state: State<AppState>,
+async fn extension_save(
+    state: State<'_, AppState>,
     cwd: String,
     draft: ExtensionDraft,
 ) -> Result<(), String> {
@@ -667,8 +682,8 @@ fn extension_save(
 }
 
 #[tauri::command]
-fn extension_delete(
-    state: State<AppState>,
+async fn extension_delete(
+    state: State<'_, AppState>,
     kind: String,
     path: Option<String>,
     name: Option<String>,
@@ -708,13 +723,420 @@ fn extension_delete(
 
 
 #[tauri::command]
-fn session_detail(state: State<AppState>, path: String) -> Result<index::SessionDetail, String> {
+async fn session_detail(state: State<'_, AppState>, path: String) -> Result<index::SessionDetail, String> {
     index::session_detail(&state.sessions_root, &path)
 }
 
 #[tauri::command]
-fn session_tail(
-    state: State<AppState>,
+async fn session_config(state: State<'_, AppState>, path: String) -> Result<index::SessionConfig, String> {
+    index::session_config(&state.sessions_root, &path)
+}
+
+#[tauri::command]
+async fn session_metrics(state: State<'_, AppState>, path: String) -> Result<index::SessionMetrics, String> {
+    index::session_metrics(&state.sessions_root, &path)
+}
+
+/// Deleting a session removes its transcript and the folder omp keeps beside it (blobs, per-turn
+/// logs, pasted images). Both go to the Recycle Bin, so a wrong click is recoverable.
+///
+/// The path arrives from the renderer, so it is resolved and checked against the sessions root
+/// first: a command that deletes files should never trust a path just because it was sent.
+#[tauri::command]
+async fn session_delete(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let targets = delete_targets(&state.sessions_root, &path)?;
+    recycle(&targets)
+}
+
+/// What a "delete this session" click actually removes: the transcript, plus the folder omp keeps
+/// beside it. Resolved and range-checked here so the rule is testable without a window.
+fn delete_targets(root: &Path, path: &str) -> Result<Vec<PathBuf>, String> {
+    let transcript = Path::new(path)
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve that session: {error}"))?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve the sessions folder: {error}"))?;
+    if !transcript.starts_with(&root) {
+        return Err("refusing to delete something outside the sessions folder".into());
+    }
+    if transcript.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+        return Err("only session transcripts (.jsonl) can be deleted".into());
+    }
+
+    let mut targets = vec![transcript.clone()];
+    // Leaving the sidecar behind would orphan megabytes of blobs and logs per deleted session.
+    if let Some(stem) = transcript.file_stem() {
+        let sidecar = transcript.with_file_name(stem);
+        if sidecar.is_dir() {
+            targets.push(sidecar);
+        }
+    }
+    Ok(targets)
+}
+
+/// The Recycle Bin, not an unlink: the user can always put the session back.
+#[cfg(windows)]
+fn recycle(targets: &[PathBuf]) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI,
+        FOF_SILENT,
+    };
+
+    // One call handles the transcript and its folder: a double-null-terminated path list.
+    let mut from: Vec<u16> = Vec::new();
+    for target in targets {
+        from.extend(shell_path(target).as_os_str().encode_wide());
+        from.push(0);
+    }
+    from.push(0);
+
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16;
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if code != 0 {
+        return Err(format!(
+            "the shell could not move it to the Recycle Bin (code {code})"
+        ));
+    }
+    if op.fAnyOperationsAborted != 0 {
+        return Err("the shell cancelled the delete".into());
+    }
+    Ok(())
+}
+
+/// `canonicalize` hands back `\\?\C:\…`, which the shell's file operations reject outright
+/// (DE_INVALIDFILES). The plain form is the same file, spelled the way Explorer expects.
+#[cfg(windows)]
+fn shell_path(path: &Path) -> PathBuf {
+    let text = path.display().to_string();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+#[cfg(not(windows))]
+fn recycle(targets: &[PathBuf]) -> Result<(), String> {
+    for target in targets {
+        if target.is_dir() {
+            fs::remove_dir_all(target).map_err(|error| error.to_string())?;
+        } else {
+            fs::remove_file(target).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitFileStatus {
+    path: String,
+    status: String,
+    staged: bool,
+    added: u32,
+    deleted: u32,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitWorkspace {
+    repo: bool,
+    branch: String,
+    root: String,
+    files: Vec<GitFileStatus>,
+}
+
+fn parse_numstat(raw: Option<String>, map: &mut std::collections::HashMap<String, (u32, u32)>) {
+    let Some(text) = raw else { return };
+    for line in text.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let add = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let del = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let Some(file) = parts.next().map(|v| v.trim().to_string()) else { continue };
+        if file.is_empty() {
+            continue;
+        }
+        let entry = map.entry(file).or_insert((0, 0));
+        entry.0 = entry.0.saturating_add(add);
+        entry.1 = entry.1.saturating_add(del);
+    }
+}
+
+#[tauri::command]
+async fn git_workspace(cwd: String) -> GitWorkspace {
+    if cwd.is_empty() || !Path::new(&cwd).is_dir() {
+        return GitWorkspace { repo: false, branch: String::new(), root: String::new(), files: Vec::new() };
+    }
+    let root = match command_output("git", &["-C", &cwd, "rev-parse", "--show-toplevel"]) {
+        Some(value) if !value.is_empty() => value,
+        _ => return GitWorkspace { repo: false, branch: String::new(), root: String::new(), files: Vec::new() },
+    };
+    let branch = command_output("git", &["-C", &root, "rev-parse", "--abbrev-ref", "HEAD"])
+        .unwrap_or_else(|| "HEAD".to_string());
+    let mut stats = std::collections::HashMap::<String, (u32, u32)>::new();
+    parse_numstat(command_output("git", &["-C", &root, "-c", "core.quotepath=false", "diff", "--numstat"]), &mut stats);
+    parse_numstat(command_output("git", &["-C", &root, "-c", "core.quotepath=false", "diff", "--cached", "--numstat"]), &mut stats);
+
+    let status_out = command_output(
+        "git",
+        &["-C", &root, "-c", "core.quotepath=false", "status", "--porcelain=v1"],
+    )
+    .unwrap_or_default();
+
+    let mut files = Vec::new();
+    for line in status_out.lines().take(200) {
+        if line.len() < 4 {
+            continue;
+        }
+        let x = line.as_bytes()[0] as char;
+        let y = line.as_bytes()[1] as char;
+        let raw_path = line[3..].trim();
+        let path = raw_path
+            .rsplit(" -> ")
+            .next()
+            .unwrap_or(raw_path)
+            .trim_matches('"')
+            .to_string();
+        if path.is_empty() {
+            continue;
+        }
+        let status = if x == '?' && y == '?' {
+            "?".to_string()
+        } else if x == 'A' || y == 'A' {
+            "A".to_string()
+        } else if x == 'D' || y == 'D' {
+            "D".to_string()
+        } else if x == 'R' {
+            "R".to_string()
+        } else {
+            "M".to_string()
+        };
+        let staged = x != ' ' && x != '?';
+        let (added, deleted) = stats.get(&path).copied().unwrap_or((0, 0));
+        files.push(GitFileStatus { path, status, staged, added, deleted });
+    }
+    GitWorkspace { repo: true, branch, root, files }
+}
+
+fn clamp_diff_text(mut diff: String) -> String {
+    const MAX_BYTES: usize = 80 * 1024;
+    if diff.len() > MAX_BYTES {
+        let mut end = MAX_BYTES;
+        while !diff.is_char_boundary(end) {
+            end -= 1;
+        }
+        diff.truncate(end);
+        diff.push_str("\n… diff truncated");
+    }
+    diff
+}
+
+#[tauri::command]
+async fn git_file_diff(cwd: String, file: String) -> Result<String, String> {
+    if cwd.is_empty() || file.is_empty() || file.contains("..") {
+        return Err("invalid file path".to_string());
+    }
+    let root = command_output("git", &["-C", &cwd, "rev-parse", "--show-toplevel"])
+        .unwrap_or_else(|| cwd.clone());
+    if let Some(diff) = command_output(
+        "git",
+        &["-C", &root, "-c", "core.quotepath=false", "diff", "HEAD", "--", &file],
+    ) {
+        if !diff.trim().is_empty() {
+            return Ok(clamp_diff_text(diff));
+        }
+    }
+    let staged = command_output(
+        "git",
+        &["-C", &root, "-c", "core.quotepath=false", "diff", "--cached", "--", &file],
+    )
+    .unwrap_or_default();
+    let unstaged = command_output(
+        "git",
+        &["-C", &root, "-c", "core.quotepath=false", "diff", "--", &file],
+    )
+    .unwrap_or_default();
+    let combined = [staged, unstaged]
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !combined.is_empty() {
+        return Ok(clamp_diff_text(combined));
+    }
+
+    // Untracked file: show its lines as an added diff so the inspector stays uniform.
+    let root_canon = Path::new(&root).canonicalize().map_err(|e| e.to_string())?;
+    let target = root_canon.join(&file).canonicalize().map_err(|e| e.to_string())?;
+    if !target.starts_with(&root_canon) || !target.is_file() {
+        return Err("file is outside repository".to_string());
+    }
+    let bytes = fs::read(&target).map_err(|e| e.to_string())?;
+    if bytes.iter().take(4096).any(|&b| b == 0) {
+        return Ok(format!("--- /dev/null\n+++ b/{file}\n@@ binary file ({} bytes) @@", bytes.len()));
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().take(400).collect();
+    let mut out = format!("--- /dev/null\n+++ b/{file}\n@@ -0,0 +1,{} @@\n", lines.len());
+    for line in &lines {
+        out.push('+');
+        out.push_str(line);
+        out.push('\n');
+    }
+    if text.lines().count() > 400 {
+        out.push_str("… truncated\n");
+    }
+    Ok(clamp_diff_text(out))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+}
+
+#[tauri::command]
+async fn workspace_files(cwd: String, dir: Option<String>) -> Result<Vec<WorkspaceEntry>, String> {
+    if cwd.is_empty() {
+        return Ok(Vec::new());
+    }
+    let base = Path::new(&cwd).canonicalize().map_err(|e| e.to_string())?;
+    let target = match dir.as_deref() {
+        Some(sub) if !sub.is_empty() => base.join(sub).canonicalize().map_err(|e| e.to_string())?,
+        _ => base.clone(),
+    };
+    if !target.starts_with(&base) || !target.is_dir() {
+        return Err("folder is outside workspace".to_string());
+    }
+    let mut entries = Vec::new();
+    let read_dir = fs::read_dir(&target).map_err(|e| e.to_string())?;
+    for entry in read_dir.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".git" || name == "node_modules" || name == "target" {
+            continue;
+        }
+        let path = entry.path();
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let rel = path
+            .strip_prefix(&base)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        entries.push(WorkspaceEntry {
+            name,
+            path: rel,
+            is_dir: meta.is_dir(),
+            size: if meta.is_file() { meta.len() } else { 0 },
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    entries.truncate(250);
+    Ok(entries)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FilePreview {
+    path: String,
+    content: String,
+    size: u64,
+    lines: usize,
+    truncated: bool,
+    binary: bool,
+}
+
+#[tauri::command]
+async fn workspace_read_file(state: State<'_, AppState>, cwd: String, path: String) -> Result<FilePreview, String> {
+    if path.is_empty() {
+        return Err("path is required".to_string());
+    }
+    let raw = Path::new(&path);
+    let candidate = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else if !cwd.is_empty() {
+        PathBuf::from(&cwd).join(raw)
+    } else {
+        return Err("working directory is empty".to_string());
+    };
+    let canonical = candidate.canonicalize().map_err(|e| e.to_string())?;
+    let mut allowed = Vec::new();
+    if !cwd.is_empty() {
+        if let Ok(root) = Path::new(&cwd).canonicalize() {
+            allowed.push(root);
+        }
+    }
+    if let Ok(root) = state.config_root.canonicalize() {
+        allowed.push(root);
+    }
+    if let Ok(root) = state.sessions_root.canonicalize() {
+        allowed.push(root);
+    }
+    if !allowed.iter().any(|root| canonical.starts_with(root)) || !canonical.is_file() {
+        return Err("file is outside allowed roots".to_string());
+    }
+    let meta = fs::metadata(&canonical).map_err(|e| e.to_string())?;
+    let size = meta.len();
+    let file = fs::File::open(&canonical).map_err(|e| e.to_string())?;
+    const MAX_READ: usize = 120 * 1024;
+    let mut buf = Vec::new();
+    use std::io::Read;
+    file.take((MAX_READ + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    let over_bytes = buf.len() > MAX_READ;
+    if over_bytes {
+        buf.truncate(MAX_READ);
+    }
+    if buf.iter().take(4096).any(|&b| b == 0) {
+        return Ok(FilePreview {
+            path,
+            content: String::new(),
+            size,
+            lines: 0,
+            truncated: false,
+            binary: true,
+        });
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut kept = Vec::new();
+    let mut total_lines = 0usize;
+    for line in text.lines() {
+        total_lines += 1;
+        if kept.len() < 1500 {
+            kept.push(line);
+        }
+    }
+    let over_lines = total_lines > 1500;
+    Ok(FilePreview {
+        path,
+        content: kept.join("\n"),
+        size,
+        lines: total_lines,
+        truncated: over_bytes || over_lines,
+        binary: false,
+    })
+}
+
+#[tauri::command]
+async fn session_tail(
+    state: State<'_, AppState>,
     path: String,
     limit: Option<usize>,
 ) -> Result<Vec<index::SessionEvent>, String> {
@@ -722,12 +1144,12 @@ fn session_tail(
 }
 
 #[tauri::command]
-fn session_follow(state: State<AppState>, path: Option<String>) -> Result<(), String> {
+async fn session_follow(state: State<'_, AppState>, path: Option<String>) -> Result<(), String> {
     index::set_target(&state.sessions_root, &state.follow, path.as_deref())
 }
 
 #[tauri::command]
-fn watch_start(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+async fn watch_start(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     index::spawn_watcher(app, state.sessions_root.clone())
 }
 
@@ -736,7 +1158,7 @@ fn watch_start(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 /// Starts (or reuses) the engine. `approval` defaults to `always-ask`: inheriting this
 /// installation's global `yolo` silently would remove the approval gate entirely (I §R3).
 #[tauri::command]
-fn acp_start(app: AppHandle, state: State<AppState>, approval: Option<String>) -> Result<serde_json::Value, String> {
+async fn acp_start(app: AppHandle, state: State<'_, AppState>, approval: Option<String>) -> Result<serde_json::Value, String> {
     let approval = approval.unwrap_or_else(|| "always-ask".to_string());
     let mut slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     if let Some(host) = slot.as_mut() {
@@ -756,14 +1178,14 @@ fn acp_start(app: AppHandle, state: State<AppState>, approval: Option<String>) -
 }
 
 #[tauri::command]
-fn acp_new(state: State<AppState>, cwd: String) -> Result<serde_json::Value, String> {
+async fn acp_new(state: State<'_, AppState>, cwd: String) -> Result<serde_json::Value, String> {
     let mut slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     let host = slot.as_mut().ok_or("engine not started")?;
     host.new_session(&cwd)
 }
 
 #[tauri::command]
-fn acp_load(state: State<AppState>, session_id: String, cwd: String) -> Result<serde_json::Value, String> {
+async fn acp_load(state: State<'_, AppState>, session_id: String, cwd: String) -> Result<serde_json::Value, String> {
     let mut slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     let host = slot.as_mut().ok_or("engine not started")?;
     host.load_session(&session_id, &cwd)
@@ -772,37 +1194,37 @@ fn acp_load(state: State<AppState>, session_id: String, cwd: String) -> Result<s
 /// The session the engine is actually writing to. OMP may fork on load, so this can differ
 /// from what the window asked for; the UI follows it rather than pointing at a dead file.
 #[tauri::command]
-fn acp_session_id(state: State<AppState>) -> Result<Option<String>, String> {
+fn acp_session_id(state: State<'_, AppState>) -> Result<Option<String>, String> {
     let slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     Ok(slot.as_ref().and_then(|host| host.session_id.clone()))
 }
 
 #[tauri::command]
-fn acp_prompt(state: State<AppState>, text: String) -> Result<u64, String> {
+async fn acp_prompt(state: State<'_, AppState>, text: String) -> Result<u64, String> {
     let slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     slot.as_ref().ok_or("engine not started")?.prompt(&text)
 }
 
 #[tauri::command]
-fn acp_cancel(state: State<AppState>) -> Result<(), String> {
+fn acp_cancel(state: State<'_, AppState>) -> Result<(), String> {
     let slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     slot.as_ref().ok_or("engine not started")?.cancel()
 }
 
 #[tauri::command]
-fn acp_set_config(state: State<AppState>, config_id: String, value: String) -> Result<serde_json::Value, String> {
+async fn acp_set_config(state: State<'_, AppState>, config_id: String, value: String) -> Result<serde_json::Value, String> {
     let slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     slot.as_ref().ok_or("engine not started")?.set_config(&config_id, &value)
 }
 
 #[tauri::command]
-fn acp_permission_reply(state: State<AppState>, request_id: serde_json::Value, option_id: String) -> Result<(), String> {
+fn acp_permission_reply(state: State<'_, AppState>, request_id: serde_json::Value, option_id: String) -> Result<(), String> {
     let slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     slot.as_ref().ok_or("engine not started")?.reply_permission(request_id, &option_id)
 }
 
 #[tauri::command]
-fn acp_stop(state: State<AppState>) -> Result<(), String> {
+fn acp_stop(state: State<'_, AppState>) -> Result<(), String> {
     let mut slot = state.acp.lock().map_err(|_| "acp state poisoned")?;
     if let Some(mut host) = slot.take() {
         host.kill();
@@ -825,6 +1247,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             omp_paths,
+            we_wallpaper,
             window_drag,
             sessions_scan,
             env_scan,
@@ -834,6 +1257,13 @@ fn main() {
             extension_save,
             extension_delete,
             session_detail,
+            session_config,
+            session_metrics,
+            session_delete,
+            git_workspace,
+            git_file_diff,
+            workspace_files,
+            workspace_read_file,
             session_tail,
             session_follow,
             watch_start,
@@ -882,4 +1312,92 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("mochi failed to start");
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::delete_targets;
+    #[cfg(windows)]
+    use super::shell_path;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Sandbox {
+        root: PathBuf,
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// A throwaway sessions root shaped like omp's: one project folder, one transcript.
+    fn sandbox() -> (Sandbox, PathBuf) {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("mochi-delete-{}-{stamp}", std::process::id()));
+        let project = root.join("--tmp--");
+        fs::create_dir_all(&project).unwrap();
+        let transcript = project.join("2026-01-01T00-00-00-000Z_abc.jsonl");
+        fs::write(&transcript, "{}").unwrap();
+        (Sandbox { root }, transcript)
+    }
+
+    #[test]
+    fn a_transcript_alone_is_one_target() {
+        let (_sandbox, transcript) = sandbox();
+        let targets = delete_targets(_sandbox.root.as_path(), &transcript.display().to_string()).unwrap();
+        assert_eq!(targets.len(), 1);
+        assert!(targets[0].ends_with("2026-01-01T00-00-00-000Z_abc.jsonl"));
+    }
+
+    #[test]
+    fn the_sidecar_folder_travels_with_its_transcript() {
+        let (_sandbox, transcript) = sandbox();
+        let sidecar = transcript.with_extension("");
+        fs::create_dir_all(sidecar.join("blobs")).unwrap();
+        fs::write(sidecar.join("changes.jsonl"), "{}").unwrap();
+        let targets = delete_targets(_sandbox.root.as_path(), &transcript.display().to_string()).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert!(targets.iter().any(|target| target.ends_with("2026-01-01T00-00-00-000Z_abc")));
+    }
+
+    #[test]
+    fn a_path_outside_the_sessions_folder_is_refused() {
+        let (_sandbox, transcript) = sandbox();
+        let elsewhere = std::env::temp_dir().join("mochi-delete-outside.jsonl");
+        fs::write(&elsewhere, "{}").unwrap();
+        let refused = delete_targets(_sandbox.root.as_path(), &elsewhere.display().to_string());
+        let _ = fs::remove_file(&elsewhere);
+        assert!(refused.is_err());
+        assert!(refused.err().unwrap().contains("outside the sessions folder"));
+        // the sandbox transcript is untouched by the refusal
+        assert!(transcript.is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_shell_gets_a_plain_path() {
+        // SHFileOperationW answers DE_INVALIDFILES for the extended-length form canonicalize emits.
+        let extended = PathBuf::from(r"\\?\C:\Users\x\.omp\agent\sessions\a.jsonl");
+        assert_eq!(
+            shell_path(&extended).display().to_string(),
+            r"C:\Users\x\.omp\agent\sessions\a.jsonl"
+        );
+        let unc = PathBuf::from(r"\\?\UNC\server\share\a.jsonl");
+        assert_eq!(shell_path(&unc).display().to_string(), r"\\server\share\a.jsonl");
+        // an already plain path is left alone
+        let plain = PathBuf::from(r"C:\Users\x\a.jsonl");
+        assert_eq!(shell_path(&plain).display().to_string(), r"C:\Users\x\a.jsonl");
+    }
+
+    #[test]
+    fn anything_that_is_not_a_transcript_is_refused() {        let (_sandbox, transcript) = sandbox();
+        let config = transcript.with_extension("json");
+        fs::write(&config, "{}").unwrap();
+        let refused = delete_targets(_sandbox.root.as_path(), &config.display().to_string());
+        assert!(refused.is_err());
+        assert!(refused.err().unwrap().contains(".jsonl"));
+    }
 }

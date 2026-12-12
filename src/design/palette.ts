@@ -237,9 +237,45 @@ export function cssVarName(role: string): string {
  * `roles` feeds `--md-sys-color-*`; `mochi` feeds the new token names. Both come from the same
  * values, so the two layers cannot drift.
  */
+/** How much of the active accent is folded into each surface, per scheme. */
+const SURFACE_TINT: Record<Scheme, Record<string, number>> = {
+  dark: { bg: 22, 'bg-sunken': 18, surface: 20, 'surface-2': 18, 'surface-3': 16 },
+  light: { bg: 14, 'bg-sunken': 12, surface: 12, 'surface-2': 11, 'surface-3': 12 },
+}
+
+function hexChannels(hex: string): [number, number, number] | null {
+  const raw = hex.replace('#', '')
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null
+  return [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16)) as [number, number, number]
+}
+
+/** Blend two opaque colours. A hex result keeps the token checker and older WebViews happy. */
+function mixHex(base: string, accent: string, percent: number): string {
+  const a = hexChannels(base)
+  const b = hexChannels(accent)
+  if (!a || !b) return base
+  const t = Math.min(100, Math.max(0, percent)) / 100
+  return (
+    '#' +
+    a
+      .map((channel, i) => Math.round(channel * (1 - t) + b[i] * t).toString(16).padStart(2, '0'))
+      .join('')
+  )
+}
+
+/** The neutral ramp keeps its value; the accent only shifts its hue, never its legibility. */
+function tintSurfaces(base: Record<string, string>, accent: string, scheme: Scheme) {
+  const out = { ...base }
+  for (const [key, amount] of Object.entries(SURFACE_TINT[scheme])) {
+    if (base[key]) out[key] = mixHex(base[key], accent, amount)
+  }
+  return out
+}
+
 function schemeTokens(scheme: Scheme): { mochi: Record<string, string>; roles: Roles } {
-  const s = SURFACE[scheme]
   const a = ACCENTS[activeAccent][scheme]
+  const s = tintSurfaces(SURFACE[scheme], a.accent, scheme)
   const m = SEMANTIC[scheme]
   const mochi: Record<string, string> = { ...s, ...a, ...m }
   mochi['accent-rose'] = m['accent-rose']

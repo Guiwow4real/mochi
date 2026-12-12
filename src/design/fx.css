@@ -529,3 +529,82 @@ button:not(:disabled):active,
   opacity: calc(0.35 + 0.65 * var(--fx));
 }
 :root[data-fx='off'] .bg-canvas { display: none; }
+
+/* ── custom wallpaper ────────────────────────────────────────────────────── */
+/* Sits between the theme's own backdrop (body) and the app chrome, so a bright
+   wallpaper never has to be legible on its own — the dim factor does that. */
+.bg-media {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: var(--bg-dim, 0.55);
+}
+.bg-media-el {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ── notices ─────────────────────────────────────────────────────────────── */
+/* Bottom-right, above the composer, out of the reading column. */
+.toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, 46vw);
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 9px 9px 11px;
+  border: 1px solid var(--line-mid);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-2) 95%, transparent);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 24%);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 180ms var(--md-ease-emphasized);
+}
+.toast .icon { flex: none; margin-top: 1px; }
+.toast.warn .icon { color: var(--warn); }
+.toast.info .icon { color: var(--ok); }
+.toast-text { min-width: 0; }
+.toast-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-4);
+  cursor: pointer;
+}
+.toast-x:hover { background: var(--surface); color: var(--text); }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The chrome is nearly opaque by default, which is right for a plain window and wrong over a
+   wallpaper: thin the canvas out, keep the sidebar close to solid so its small text still reads. */
+:root[data-bg='on'] .main {
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+}
+:root[data-bg='on'] .sidebar {
+  background: color-mix(in srgb, var(--bg-sunken) 90%, transparent);
+}

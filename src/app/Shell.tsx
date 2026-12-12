@@ -5,15 +5,22 @@ import { CommandPalette } from './controls'
 import { TitleBar } from './TitleBar'
 import { chainRoot, dayGroups, relativeTime, sessionLabel } from './sessionMeta'
 import { ensureIndex, invalidate, useSessionStore } from './sessionStore'
-import { readCollapsed, readPinned, readShowAll, writeCollapsed, writePinned, writeShowAll } from './memory'
+import { readCollapsed, readPinned, readShowAll, writeCollapsed, writePinned, writeShowAll, forgetLastSession, readSidebarOpen, writeSidebarOpen } from './memory'
 import { closeTab, neighbourOf, openTab, useTabs } from './tabs'
 import { useChrome } from './chromeStore'
+import { useInspector } from './inspectorStore'
 import { useBusyLabel } from './busy'
 import { mark } from './diag'
 import { seedDemoStates, useSessionStates } from './runStore'
 import { SessionDot } from './SessionDot'
 import { CelebrationLayer } from './CelebrationLayer'
 import { BackgroundCanvas } from './BackgroundCanvas'
+import { BackgroundMedia } from './BackgroundMedia'
+import { WallpaperEngineSync } from './WallpaperEngineSync'
+import { ToastHost } from './ToastHost'
+import { readExtensions, type ExtensionSkill } from './extensionApi'
+import { invoke } from '@tauri-apps/api/core'
+import { notify } from './notify'
 
 export type RunState = 'idle' | 'running' | 'approval' | 'done' | 'error'
 
@@ -48,7 +55,15 @@ let hasEnteredOnce = false
  * search field at the top: a session is one click away, and a click resumes that conversation
  * instead of opening a second list of the same thing.
  */
-type MenuItem = { label: string; icon: string; run: () => void }
+type MenuItem = {
+  label: string
+  icon: string
+  run: () => void
+  /** Paints the row as destructive. */
+  danger?: boolean
+  /** Leave the menu open, because the click only opens a question. */
+  keepOpen?: boolean
+}
 type MenuState = { x: number; y: number; title: string; items: MenuItem[] } | null
 
 /** New session = the launch screen, even when the app is already showing it. */
@@ -59,6 +74,7 @@ function newSession() {
 
 export function Shell(props: { children: ComponentChildren }) {
   const chrome = useChrome()
+  const inspector = useInspector()
   const busy = useBusyLabel()
   const working = chrome.state === 'running' || chrome.state === 'approval'
   const [query, setQuery] = useState('')
@@ -67,6 +83,7 @@ export function Shell(props: { children: ComponentChildren }) {
   const [pinned, setPinned] = useState<string[]>(() => readPinned())
   const [showAll, setShowAll] = useState<Record<string, boolean>>(() => readShowAll())
   const [menu, setMenu] = useState<MenuState>(null)
+  const [sidebar, setSidebar] = useState<boolean>(() => readSidebarOpen())
   // timestamps are pure derivations; a heartbeat re-derives them as minutes pass
   const [, setClockTick] = useState(0)
   useEffect(() => {
@@ -74,6 +91,9 @@ export function Shell(props: { children: ComponentChildren }) {
     return () => window.clearInterval(timer)
   }, [])
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteSkills, setPaletteSkills] = useState<ExtensionSkill[]>([])
+  const [paletteFocus, setPaletteFocus] = useState<string | undefined>(undefined)
+  const slashOrigin = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const [entering, setEntering] = useState(() => !hasEnteredOnce)
   useEffect(() => {
     hasEnteredOnce = true
@@ -101,6 +121,68 @@ export function Shell(props: { children: ComponentChildren }) {
   // a session route has no `project` param; derive it so the folder stays highlighted
   const activeProjectKey = activeProject ?? (activeRow ? (activeRow.cwd ?? activeRow.dir) : null)
   const openTabs = useTabs()
+  // Skills are read from the same folders the engine sees; the palette is only a view.
+  const paletteCwd = activeRow?.cwd ?? activeRow?.dir ?? rows[0]?.cwd ?? rows[0]?.dir ?? ''
+  useEffect(() => {
+    if (!paletteOpen) return
+    let alive = true
+    void readExtensions(paletteCwd)
+      .then((report) => {
+        if (alive) setPaletteSkills(report.skills.filter((skill) => skill.enabled))
+      })
+      .catch(() => {
+        if (alive) setPaletteSkills([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [paletteOpen, paletteCwd])
+
+  // `/` is the command surface: it works from any text field, not from a dedicated button.
+  useEffect(() => {
+    const onSlash = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+      if (event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
+      if (target.disabled || target.readOnly) return
+      if (
+        target instanceof HTMLInputElement &&
+        ['button', 'checkbox', 'color', 'file', 'radio', 'range', 'submit'].includes(target.type)
+      ) return
+      if (target.closest('dialog.palette')) return
+      event.preventDefault()
+      slashOrigin.current = target
+      setPaletteFocus('Skill')
+      setPaletteOpen(true)
+    }
+    window.addEventListener('keydown', onSlash, true)
+    return () => window.removeEventListener('keydown', onSlash, true)
+  }, [])
+
+  const insertSlash = (text: string, origin = slashOrigin.current) => {
+    slashOrigin.current = null
+    const composer = document.querySelector<HTMLTextAreaElement>('[data-mochi-composer]')
+    if (origin?.isConnected && origin !== composer) {
+      const start = origin.selectionStart ?? origin.value.length
+      const end = origin.selectionEnd ?? start
+      origin.setRangeText(text, start, end, 'end')
+      origin.dispatchEvent(new Event('input', { bubbles: true }))
+      origin.focus()
+      return
+    }
+    const target = composer ?? origin
+    if (target?.isConnected) {
+      target.dispatchEvent(new CustomEvent('mochi:insert', { detail: { text }, bubbles: true }))
+      return
+    }
+    if (!location.hash.startsWith('#/')) location.hash = '#/'
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLTextAreaElement>('[data-mochi-composer]')
+        ?.dispatchEvent(new CustomEvent('mochi:insert', { detail: { text }, bubbles: true }))
+    }, 240)
+  }
 
   // a session opened by any route (sidebar, recent, Continue, palette) earns a tab
   useEffect(() => {
@@ -236,16 +318,26 @@ export function Shell(props: { children: ComponentChildren }) {
       }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
+        slashOrigin.current = null
+        setPaletteFocus(undefined)
         setPaletteOpen(true)
+      }
+      if (event.ctrlKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        toggleSidebar()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // the composer's Commands button lives in another component; one event keeps the wiring visible
+  // keeps programmatic palette triggers working even without a dedicated toolbar button
   useEffect(() => {
-    const open = () => setPaletteOpen(true)
+    const open = () => {
+      slashOrigin.current = null
+      setPaletteFocus(undefined)
+      setPaletteOpen(true)
+    }
     window.addEventListener('mochi:palette', open)
     return () => window.removeEventListener('mochi:palette', open)
   }, [])
@@ -257,6 +349,12 @@ export function Shell(props: { children: ComponentChildren }) {
       { id: 'extensions', label: 'Extensions', group: 'Action', hint: '' },
       { id: 'settings', label: 'Settings', group: 'Action', hint: '' },
       { id: 'reindex', label: 'Rescan sessions', group: 'Action', hint: '' },
+      {
+        id: 'toggle-sidebar',
+        label: sidebar ? 'Hide sidebar' : 'Show sidebar',
+        group: 'Action',
+        hint: 'Ctrl B',
+      },
       ...(chrome.state === 'running' || chrome.state === 'approval'
         ? [{ id: 'stop-run', label: 'Stop the run', group: 'Action', hint: '' }]
         : []),
@@ -266,17 +364,38 @@ export function Shell(props: { children: ComponentChildren }) {
       ...(chrome.state === 'error'
         ? [{ id: 'retry-run', label: 'Retry last prompt', group: 'Action', hint: '' }]
         : []),
+      ...paletteSkills.map((skill) => ({
+        id: `skill:${skill.name}`,
+        label: skill.name,
+        group: 'Skill',
+        hint: 'insert',
+      })),
       ...rows.map((row) => ({
         id: `session:${row.path}`,
         label: sessionLabel(row),
         group: 'Session',
       })),
     ],
-    [rows, chrome.state],
+    [rows, chrome.state, paletteSkills, sidebar],
   )
 
-  const pickPalette = (id: string) => {
+  const closePalette = () => {
+    const origin = slashOrigin.current
     setPaletteOpen(false)
+    slashOrigin.current = null
+    setPaletteFocus(undefined)
+    if (origin?.isConnected) requestAnimationFrame(() => origin.focus())
+  }
+
+  const pickPalette = (id: string) => {
+    const origin = slashOrigin.current
+    slashOrigin.current = null
+    setPaletteFocus(undefined)
+    setPaletteOpen(false)
+    if (id.startsWith('skill:')) {
+      insertSlash(`/${id.slice('skill:'.length)} `, origin)
+      return
+    }
     if (id === 'new-session') {
       newSession()
       return
@@ -294,6 +413,7 @@ export function Shell(props: { children: ComponentChildren }) {
       void ensureIndex(true)
       return
     }
+    if (id === 'toggle-sidebar') return toggleSidebar()
     if (id === 'stop-run') return window.dispatchEvent(new CustomEvent('mochi:stop'))
     if (id === 'show-approval') return window.dispatchEvent(new CustomEvent('mochi:approval'))
     if (id === 'retry-run') return window.dispatchEvent(new CustomEvent('mochi:retry'))
@@ -302,10 +422,52 @@ export function Shell(props: { children: ComponentChildren }) {
     }
   }
 
+  const toggleSidebar = () =>
+    setSidebar((open) => {
+      writeSidebarOpen(!open)
+      return !open
+    })
+
+  /** Deleting is irreversible enough to deserve a second click, so the menu turns into a question. */
+  const askDelete = (x: number, y: number, path: string) => {
+    setMenu({
+      x,
+      y,
+      title: 'Delete this session?',
+      items: [
+        {
+          label: 'Move to Recycle Bin',
+          icon: 'trash',
+          danger: true,
+          run: () => void removeSession(path),
+        },
+        { label: 'Keep it', icon: 'x', run: () => {} },
+      ],
+    })
+  }
+
+  const removeSession = async (path: string) => {
+    try {
+      await invoke('session_delete', { path })
+    } catch (error) {
+      notify(`Could not delete that session — ${String(error)}`, 'warn')
+      return
+    }
+    // A tab or a "Continue" chip pointing at a deleted transcript would open onto nothing.
+    closeTab(path)
+    forgetLastSession(path)
+    if (activeSession === path) location.hash = '#/'
+    invalidate()
+    await ensureIndex(true)
+    notify('Session deleted — it is in the Recycle Bin', 'info')
+  }
+
   return (
     <>
+      <BackgroundMedia />
       <BackgroundCanvas />
-      <div class="app">
+      <WallpaperEngineSync />
+      <div class={`app${sidebar ? '' : ' sb-hidden'}`}>
       <IconSprite />
 
       <aside class={`sidebar${entering ? ' entering' : ''}`}>
@@ -532,6 +694,13 @@ export function Shell(props: { children: ComponentChildren }) {
                                 icon: 'copy',
                                 run: () => void navigator.clipboard.writeText(row.path),
                               },
+                              {
+                                label: 'Delete session',
+                                icon: 'trash',
+                                danger: true,
+                                keepOpen: true,
+                                run: () => askDelete(event.clientX, event.clientY, row.path),
+                              },
                             ],
                           })
                         }}
@@ -587,6 +756,13 @@ export function Shell(props: { children: ComponentChildren }) {
                                   label: 'Copy title',
                                   icon: 'copy',
                                   run: () => void navigator.clipboard.writeText(sessionLabel(row)),
+                                },
+                                {
+                                  label: 'Delete session',
+                                  icon: 'trash',
+                                  danger: true,
+                                  keepOpen: true,
+                                  run: () => askDelete(rect.right - 8, rect.bottom + 4, row.path),
                                 },
                               ],
                             })
@@ -683,9 +859,10 @@ export function Shell(props: { children: ComponentChildren }) {
               <button
                 key={item.label}
                 role="menuitem"
+                class={item.danger ? 'danger' : ''}
                 onClick={() => {
                   item.run()
-                  setMenu(null)
+                  if (!item.keepOpen) setMenu(null)
                 }}
               >
                 <Icon name={item.icon} size={12} />
@@ -719,9 +896,10 @@ export function Shell(props: { children: ComponentChildren }) {
       <CommandPalette
         open={paletteOpen}
         items={paletteItems}
+        initialGroup={paletteFocus}
         onPick={pickPalette}
-        onClose={() => setPaletteOpen(false)}
-        emptyHint="No matching session or action"
+        onClose={closePalette}
+        emptyHint="No matching session, skill, or action"
       />
 
       <main class="main">
@@ -735,6 +913,11 @@ export function Shell(props: { children: ComponentChildren }) {
           pending={chrome.pending}
           tool={chrome.tool}
           dirty={chrome.dirty}
+          inspectorOpen={inspector.open}
+          inspectorAvailable={inspector.available}
+          onToggleInspector={inspector.toggle}
+          sidebarOpen={sidebar}
+          onToggleSidebar={toggleSidebar}
           note={
             openTabs.length === 0 && chrome.title === 'Workspace' && elapsedMs !== null
               ? `${elapsedMs} ms scan`
@@ -783,6 +966,7 @@ export function Shell(props: { children: ComponentChildren }) {
       </main>
 
       </div>
+      <ToastHost />
     </>
   )
 }

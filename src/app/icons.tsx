@@ -50,6 +50,20 @@ const PATHS: Record<string, JSX.Element> = {
   minus: <path d="M5 12h14" />,
   sq: <rect x="5" y="5" width="14" height="14" rx="1.5" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  panel: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16" />
+      <path d="M9 7V5h6v2" />
+      <path d="M6 7l1 12h10l1-12" />
+      <path d="M10 11v4M14 11v4" />
+    </>
+  ),
   clip: (
     <path d="M20.4 11.6l-8 8a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.8 4.6l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" />
   ),
@@ -121,6 +135,14 @@ const PATHS: Record<string, JSX.Element> = {
     <>
       <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
       <path d="M5.5 15.5A2 2 0 0 1 4.5 13.7V6a2 2 0 0 1 2-2h7.7a2 2 0 0 1 1.8 1" />
+    </>
+  ),
+  sync: (
+    <>
+      <path d="M19.5 12a7.5 7.5 0 0 1-12.9 5.2L4 14.6" />
+      <path d="M4 19v-4.4h4.4" />
+      <path d="M4.5 12a7.5 7.5 0 0 1 12.9-5.2L20 9.4" />
+      <path d="M20 5v4.4h-4.4" />
     </>
   ),
 }

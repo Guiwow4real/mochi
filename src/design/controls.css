@@ -200,7 +200,7 @@ dialog.palette::backdrop { background: color-mix(in srgb, #000 38%, transparent)
   list-style: none;
   margin: 0;
   padding: 6px;
-  max-height: 380px;
+  max-height: min(520px, calc(100vh - 220px));
   overscroll-behavior: contain;
   overflow: auto;
 }
