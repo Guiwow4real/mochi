@@ -84,6 +84,9 @@ export function Shell(props: { children: ComponentChildren }) {
   const [showAll, setShowAll] = useState<Record<string, boolean>>(() => readShowAll())
   const [menu, setMenu] = useState<MenuState>(null)
   const [sidebar, setSidebar] = useState<boolean>(() => readSidebarOpen())
+  // motion is armed by the first manual toggle, so restoring a collapsed sidebar at launch
+  // does not play an entrance the user did not ask for
+  const [sidebarTouched, setSidebarTouched] = useState(false)
   // timestamps are pure derivations; a heartbeat re-derives them as minutes pass
   const [, setClockTick] = useState(0)
   useEffect(() => {
@@ -422,11 +425,13 @@ export function Shell(props: { children: ComponentChildren }) {
     }
   }
 
-  const toggleSidebar = () =>
+  const toggleSidebar = () => {
+    setSidebarTouched(true)
     setSidebar((open) => {
       writeSidebarOpen(!open)
       return !open
     })
+  }
 
   /** Deleting is irreversible enough to deserve a second click, so the menu turns into a question. */
   const askDelete = (x: number, y: number, path: string) => {
@@ -467,7 +472,7 @@ export function Shell(props: { children: ComponentChildren }) {
       <BackgroundMedia />
       <BackgroundCanvas />
       <WallpaperEngineSync />
-      <div class={`app${sidebar ? '' : ' sb-hidden'}`}>
+      <div class={`app${sidebar ? '' : ' sb-hidden'}${sidebarTouched ? ' sb-anim' : ''}`}>
       <IconSprite />
 
       <aside class={`sidebar${entering ? ' entering' : ''}`}>

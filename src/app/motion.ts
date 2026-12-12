@@ -29,8 +29,22 @@ export function ripple(event: { currentTarget: EventTarget | null; clientX: numb
 export function magnetize(element: HTMLElement, strength = 4) {
   if (reduceMotion()) return () => {}
   let frame = 0
+  /**
+   * One rect per hover, not one per event. `getBoundingClientRect()` forces a synchronous
+   * layout, and a 1000Hz mouse fires `pointermove` far more often than the button moves;
+   * scrolling or resizing while hovered marks the cache dirty so it is read again.
+   */
+  let rect = element.getBoundingClientRect()
+  let dirty = false
+  const measure = () => {
+    rect = element.getBoundingClientRect()
+    dirty = false
+  }
+  const invalidate = () => {
+    dirty = true
+  }
   const move = (event: PointerEvent) => {
-    const rect = element.getBoundingClientRect()
+    if (dirty) measure()
     const dx = (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2)
     const dy = (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2)
     cancelAnimationFrame(frame)
@@ -46,11 +60,17 @@ export function magnetize(element: HTMLElement, strength = 4) {
     element.style.transition = 'transform 320ms cubic-bezier(.34, 1.56, .64, 1)'
     element.style.transform = ''
   }
+  element.addEventListener('pointerenter', measure)
   element.addEventListener('pointermove', move)
   element.addEventListener('pointerleave', reset)
+  window.addEventListener('scroll', invalidate, { capture: true, passive: true })
+  window.addEventListener('resize', invalidate)
   return () => {
+    element.removeEventListener('pointerenter', measure)
     element.removeEventListener('pointermove', move)
     element.removeEventListener('pointerleave', reset)
+    window.removeEventListener('scroll', invalidate, { capture: true })
+    window.removeEventListener('resize', invalidate)
     reset()
   }
 }

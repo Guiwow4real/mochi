@@ -47,15 +47,39 @@ svg.icon {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* Sliding by margin keeps the contents at their real width: a width animation would reflow
-     every project row and every label on the way out. */
-  transition: margin-left 190ms var(--md-ease-emphasized), opacity 130ms linear;
+  /* Collapsing changes the layout once, not once per frame: the margin gives up the slot
+     immediately and `transform` slides the panel out of it, so the message list is measured
+     twice instead of 45 times (a margin transition reflowed every row every frame).
+     `z-index` keeps the panel above the content it overlaps on the way out. */
+  position: relative;
+  z-index: 4;
 }
 
 .app.sb-hidden .sidebar {
   margin-left: calc(-1 * var(--sb-w));
-  opacity: 0;
   pointer-events: none;
+}
+
+/* `sb-anim` arrives with the first manual toggle, so a launch that restores a collapsed
+   sidebar does not slide. The keyframes start where the panel *was*: the freed space is
+   already there, the panel is still drawn over it, and it travels the last 17rem. */
+.app.sb-anim .sidebar { animation: sb-in 190ms var(--md-ease-emphasized) both; }
+.app.sb-anim.sb-hidden .sidebar { animation: sb-out 190ms var(--md-ease-emphasized) both; }
+
+/* The panel stays opaque while it travels: fading it over the content it is uncovering
+   reads as a double image, so only the transform moves. */
+@keyframes sb-out {
+  from { transform: translateX(var(--sb-w)); }
+  to { transform: none; }
+}
+@keyframes sb-in {
+  from { transform: translateX(calc(-1 * var(--sb-w))); }
+  to { transform: none; }
+}
+
+:root[data-fx='off'] .app.sb-anim .sidebar,
+:root[data-fx='off'] .app.sb-anim.sb-hidden .sidebar {
+  animation: none;
 }
 
 .sb-top {

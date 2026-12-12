@@ -93,7 +93,9 @@ button:not(:disabled),
 .chip,
 .qbtn,
 .tool-btn {
-  transition-property: transform, background, color, border-color, box-shadow, opacity;
+  /* No `box-shadow` here: nothing in these states changes a shadow, and naming it makes the
+     browser keep a paint-property transition armed on every button on the page. */
+  transition-property: transform, background-color, color, border-color, opacity;
   transition-duration: var(--fx-dur-1);
   transition-timing-function: var(--mo-ease-spring);
 }

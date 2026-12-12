@@ -385,7 +385,8 @@
 .tool-btn,
 .msg-act,
 .plan-head {
-  transition-property: background, color, border-color, transform, opacity, box-shadow;
+  /* composite-only: the press scale and the hover tint, nothing that forces a repaint */
+  transition-property: background-color, color, border-color, transform, opacity;
   transition-duration: 150ms;
   transition-timing-function: var(--ease-out);
 }
