@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -19,6 +19,9 @@ const TAIL_BYTES: u64 = 6_000_000;
 #[derive(Default)]
 pub struct ScanCache {
     entries: std::sync::Mutex<std::collections::HashMap<PathBuf, CachedRow>>,
+    /// Raw cwd text → resolved path, kept across scans. Canonicalizing every project folder
+    /// again on each watcher burst cost more than the rest of the walk put together.
+    cwds: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 /// Parsed tails keyed by path; reopening a session costs a `stat` instead of a file read.
@@ -70,11 +73,18 @@ pub struct ScanReport {
     pub errors: Vec<String>,
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEvent {
     pub kind: String,
     pub text: String,
+    /// toolCall / toolResult correlation; absent on ordinary messages
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -88,6 +98,29 @@ pub struct SessionDetail {
     pub truncated: bool,
 }
 
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMetrics {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub total_cost: f64,
+    pub last_prompt_tokens: Option<u64>,
+    pub model: Option<String>,
+    pub title: Option<String>,
+    pub cwd: Option<String>,
+    pub turn_count: usize,
+}
+
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionConfig {
+    pub model: Option<String>,
+    pub thinking: Option<String>,
+}
+
+#[derive(Default)]
 struct Head {
     session_id: Option<String>,
     title: Option<String>,
@@ -100,19 +133,17 @@ struct Head {
 }
 
 fn read_head(path: &Path) -> Head {
-    let mut head = Head {
-        session_id: None,
-        title: None,
-        title_source: None,
-        cwd: None,
-        started_at: None,
-        parent_session: None,
-    };
-    let file = match fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return head,
-    };
-    let reader = BufReader::new(file.take(HEAD_BYTES));
+    match fs::File::open(path) {
+        Ok(mut file) => read_head_file(&mut file),
+        Err(_) => Head::default(),
+    }
+}
+
+/// Reads the head records from an already-open file, so an untitled session's first prompt
+/// can be pulled from the same handle instead of opening (and virus-scanning) it twice.
+fn read_head_file(file: &mut fs::File) -> Head {
+    let mut head = Head::default();
+    let reader = BufReader::new((&*file).take(HEAD_BYTES));
     for line in reader.lines().take(16) {
         let line = match line {
             Ok(l) if !l.is_empty() => l,
@@ -165,9 +196,10 @@ fn read_head(path: &Path) -> Head {
 ///
 /// ACP-created sessions start with `title: ""` and only gain one once something titles them,
 /// so the id was leaking into the sidebar. Bounded read: `PROMPT_BYTES`, first match wins.
-fn first_user_text(path: &Path) -> Option<String> {
-    let file = fs::File::open(path).ok()?;
-    let reader = BufReader::new(file.take(PROMPT_BYTES));
+/// Rewinds the handle it is given — the caller has already read the head from it.
+fn first_user_text(file: &mut fs::File) -> Option<String> {
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let reader = BufReader::new((&*file).take(PROMPT_BYTES));
     for line in reader.lines() {
         let line = match line {
             Ok(l) if !l.is_empty() => l,
@@ -248,7 +280,14 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
     let mut files_seen = 0usize;
     let mut files_skipped = 0usize;
     let mut total_bytes = 0u64;
-    let mut cwd_cache: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    // One lock for the whole walk: the previous code took the mutex once per file, and a second
+    // scan (two watcher bursts, a reload) is better serialised than interleaved.
+    let mut entries = cache.entries.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut cwd_cache = cache.cwds.lock().unwrap_or_else(|poison| poison.into_inner());
+    // every path this scan still sees; pruning by `exists()` cost one stat per file
+    let mut seen: std::collections::HashSet<PathBuf> =
+        std::collections::HashSet::with_capacity(entries.len().max(256));
 
     let dirs = match fs::read_dir(root) {
         Ok(d) => d,
@@ -284,10 +323,11 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
         };
 
         for file_entry in files.flatten() {
-            let path = file_entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            // the name alone decides this; building a PathBuf for every dirent was pure waste
+            if !file_entry.file_name().as_encoded_bytes().ends_with(b".jsonl") {
                 continue;
             }
+            let path = file_entry.path();
             files_seen += 1;
             let meta = match file_entry.metadata() {
                 Ok(m) => m,
@@ -298,23 +338,27 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
             };
             let modified = modified_ms(&meta);
             let size = meta.len();
-            let cached = cache
-                .entries
-                .lock()
-                .ok()
-                .and_then(|map| map.get(&path).cloned())
-                .filter(|entry| entry.modified_ms == modified && entry.size == size);
+            let cached = entries
+                .get(&path)
+                .filter(|entry| entry.modified_ms == modified && entry.size == size)
+                .cloned();
             if let Some(entry) = cached {
                 total_bytes += size;
+                seen.insert(path);
                 rows.push(entry.row);
                 continue;
             }
 
-            let mut head = read_head(&path);
-            if head.title.as_deref().unwrap_or("").trim().is_empty() {
-                if let Some(prompt) = first_user_text(&path) {
-                    head.title = Some(prompt);
-                    head.title_source = Some("prompt".to_string());
+            // one open per file: the head and, for an untitled session, its first prompt come
+            // from the same handle
+            let mut head = Head::default();
+            if let Ok(mut file) = fs::File::open(&path) {
+                head = read_head_file(&mut file);
+                if head.title.as_deref().unwrap_or("").trim().is_empty() {
+                    if let Some(prompt) = first_user_text(&mut file) {
+                        head.title = Some(prompt);
+                        head.title_source = Some("prompt".to_string());
+                    }
                 }
             }
             let Some(session_id) = head.session_id else {
@@ -322,8 +366,8 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
                 files_skipped += 1;
                 continue;
             };
-            total_bytes += meta.len();
-            rows.push(SessionRow {
+            total_bytes += size;
+            let row = SessionRow {
                 path: path.display().to_string(),
                 dir: dir_name.clone(),
                 session_id,
@@ -332,16 +376,24 @@ pub fn scan(root: &Path, cache: &ScanCache) -> ScanReport {
                 cwd: head.cwd.map(|cwd| normalize_cwd(&cwd, &mut cwd_cache)),
                 started_at: head.started_at,
                 parent_session: head.parent_session,
-                size: meta.len(),
-                modified_ms: modified_ms(&meta),
-            });
+                size,
+                modified_ms: modified,
+            };
+            entries.insert(
+                path.clone(),
+                CachedRow {
+                    modified_ms: modified,
+                    size,
+                    row: row.clone(),
+                },
+            );
+            seen.insert(path);
+            rows.push(row);
         }
     }
 
-    // drop entries for files that no longer exist, so the cache tracks the store
-    if let Ok(mut map) = cache.entries.lock() {
-        map.retain(|path, _| path.exists());
-    }
+    // drop entries for files that are gone, so the cache tracks the store
+    entries.retain(|path, _| seen.contains(path));
 
     rows.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
 
@@ -379,10 +431,50 @@ pub fn events_from_line(line: &str) -> Vec<SessionEvent> {
                     }
                     other => format!("{other}"),
                 };
-                return vec![SessionEvent { kind: "state".to_string(), text }];
+                return vec![SessionEvent {
+                    kind: "state".to_string(),
+                    text,
+                    ..Default::default()
+                }];
             }
         }
         return Vec::new();
+    }
+    if line.contains("\"type\":\"model_change\"") || line.contains("\"type\": \"model_change\"") {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            return Vec::new();
+        };
+        let Some(model) = value.get("model").and_then(|v| v.as_str()) else {
+            return Vec::new();
+        };
+        if model.trim().is_empty() {
+            return Vec::new();
+        }
+        return vec![SessionEvent {
+            kind: "config".to_string(),
+            text: model.to_string(),
+            name: Some("model".to_string()),
+            ..Default::default()
+        }];
+    }
+    if line.contains("\"type\":\"thinking_level_change\"")
+        || line.contains("\"type\": \"thinking_level_change\"")
+    {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            return Vec::new();
+        };
+        let Some(level) = value.get("thinkingLevel").and_then(|v| v.as_str()) else {
+            return Vec::new();
+        };
+        if level.trim().is_empty() {
+            return Vec::new();
+        }
+        return vec![SessionEvent {
+            kind: "config".to_string(),
+            text: level.to_string(),
+            name: Some("thinking".to_string()),
+            ..Default::default()
+        }];
     }
     if !line.contains("\"type\":\"message\"") && !line.contains("\"type\": \"message\"") {
         return Vec::new();
@@ -400,6 +492,39 @@ pub fn events_from_line(line: &str) -> Vec<SessionEvent> {
         Some(b) => b,
         None => return Vec::new(),
     };
+    // A tool result is one message with one call id. Emitting every text block separately
+    // turned each line of a file read into its own "tool" row in the timeline.
+    if role == "toolResult" {
+        let text = blocks
+            .iter()
+            .filter_map(|block| block.get("text").and_then(|t| t.as_str()))
+            .filter(|text| !text.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if text.is_empty() {
+            return Vec::new();
+        }
+        return vec![SessionEvent {
+            kind: "tool_result".to_string(),
+            text,
+            id: message
+                .get("toolCallId")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            name: message
+                .get("toolName")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            status: Some(
+                if message.get("isError").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    "failed"
+                } else {
+                    "completed"
+                }
+                .to_string(),
+            ),
+        }];
+    }
     let mut out = Vec::new();
     for block in blocks {
         let kind = block.get("type").and_then(|t| t.as_str()).unwrap_or("text");
@@ -409,23 +534,48 @@ pub fn events_from_line(line: &str) -> Vec<SessionEvent> {
                 if text.trim().is_empty() {
                     continue;
                 }
-                let event_kind = match role {
-                    "user" => "user",
-                    "toolResult" => "tool",
-                    _ => "assistant",
-                };
-                out.push(SessionEvent { kind: event_kind.to_string(), text: text.to_string() });
+                let event_kind = if role == "user" { "user" } else { "assistant" };
+                out.push(SessionEvent {
+                    kind: event_kind.to_string(),
+                    text: text.to_string(),
+                    ..Default::default()
+                });
             }
             "thinking" | "reasoning" => {
-                if text.trim().is_empty() {
+                // OMP stores reasoning under `thinking`; only fall back to `text` for hosts
+                // that spell it the ACP way.
+                let thought = ["thinking", "reasoning", "text"]
+                    .iter()
+                    .find_map(|key| {
+                        block
+                            .get(*key)
+                            .and_then(|t| t.as_str())
+                            .filter(|t| !t.trim().is_empty())
+                    })
+                    .unwrap_or("");
+                if thought.trim().is_empty() {
                     continue;
                 }
-                out.push(SessionEvent { kind: "thought".to_string(), text: text.to_string() });
+                out.push(SessionEvent {
+                    kind: "thought".to_string(),
+                    text: thought.to_string(),
+                    ..Default::default()
+                });
             }
             "toolCall" => {
                 let name = block.get("name").and_then(|n| n.as_str()).unwrap_or("tool");
                 let args = block.get("arguments").map(|a| a.to_string()).unwrap_or_default();
-                out.push(SessionEvent { kind: "tool".to_string(), text: format!("{name} {args}") });
+                out.push(SessionEvent {
+                    kind: "tool".to_string(),
+                    text: format!("{name} {args}"),
+                    id: block
+                        .get("id")
+                        .or_else(|| block.get("toolCallId"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    name: Some(name.to_string()),
+                    status: Some("completed".to_string()),
+                });
             }
             _ => {}
         }
@@ -472,27 +622,27 @@ pub fn session_tail(
     let reader = BufReader::new(file);
     let mut events: std::collections::VecDeque<SessionEvent> = std::collections::VecDeque::new();
 
-    let mut push = |kind: &str, text: String| {
-        let text = text.trim().to_string();
-        if text.is_empty() {
+    let mut push = |mut event: SessionEvent| {
+        event.text = event.text.trim().to_string();
+        if event.text.is_empty() {
             return;
         }
         // char-aware: `&text[..8000]` panics when 8000 lands inside a multi-byte glyph
-        let text = if text.chars().count() > 8_000 {
-            let head: String = text.chars().take(8_000).collect();
-            format!("{head}\n… truncated")
-        } else {
-            text
-        };
+        if event.text.chars().count() > 8_000 {
+            let head: String = event.text.chars().take(8_000).collect();
+            event.text = format!("{head}\n… truncated");
+        }
+        // ordinary messages coalesce; tool calls/results keep their own call id so a
+        // result never eats the next result on the way into the timeline
         if let Some(last) = events.back_mut() {
-            if last.kind == kind {
-                if last.text.len() + text.len() < 12_000 {
-                    last.text.push_str(&text);
+            if last.kind == event.kind && last.id == event.id {
+                if last.text.len() + event.text.len() < 12_000 {
+                    last.text.push_str(&event.text);
                     return;
                 }
             }
         }
-        events.push_back(SessionEvent { kind: kind.to_string(), text });
+        events.push_back(event);
         if events.len() > keep {
             events.pop_front();
         }
@@ -511,7 +661,7 @@ pub fn session_tail(
             }
         }
         for event in events_from_line(&line) {
-            push(&event.kind, event.text);
+            push(event);
         }
     }
 
@@ -602,6 +752,162 @@ pub fn session_detail(root: &Path, path: &str) -> Result<SessionDetail, String> 
     })
 }
 
+fn add_usage(metrics: &mut SessionMetrics, usage: &serde_json::Value) -> (u64, u64, u64) {
+    let input = usage.get("input").and_then(|v| v.as_u64()).unwrap_or(0);
+    let output = usage.get("output").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cache_read = usage.get("cacheRead").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cache_write = usage.get("cacheWrite").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cost = usage
+        .get("cost")
+        .and_then(|c| c.get("total"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+    metrics.input_tokens = metrics.input_tokens.saturating_add(input);
+    metrics.output_tokens = metrics.output_tokens.saturating_add(output);
+    metrics.cache_read_tokens = metrics.cache_read_tokens.saturating_add(cache_read);
+    metrics.cache_write_tokens = metrics.cache_write_tokens.saturating_add(cache_write);
+    metrics.total_cost += cost;
+    (input, cache_read, cache_write)
+}
+
+fn open_session(root: &Path, path: &str) -> Result<fs::File, String> {
+    let canonical_root = root.canonicalize().map_err(|e| format!("sessions root: {e}"))?;
+    let canonical = PathBuf::from(path)
+        .canonicalize()
+        .map_err(|e| format!("session file: {e}"))?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err("refused: path is outside the sessions root".into());
+    }
+    fs::File::open(&canonical).map_err(|e| format!("open: {e}"))
+}
+
+/// The model and thinking level a session itself is using. Resuming via ACP reports the same
+/// truth, but previewing from disk should not have to start an engine to know it.
+pub fn session_config(root: &Path, path: &str) -> Result<SessionConfig, String> {
+    let reader = BufReader::new(open_session(root, path)?);
+    let mut config = SessionConfig::default();
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) if !l.is_empty() => l,
+            _ => continue,
+        };
+        if !line.contains("model_change") && !line.contains("thinking_level_change") {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        match value.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+            "model_change" => {
+                if let Some(model) = value.get("model").and_then(|v| v.as_str()) {
+                    if !model.trim().is_empty() {
+                        config.model = Some(model.to_string());
+                    }
+                }
+            }
+            "thinking_level_change" => {
+                if let Some(level) = value.get("thinkingLevel").and_then(|v| v.as_str()) {
+                    if !level.trim().is_empty() {
+                        config.thinking = Some(level.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(config)
+}
+
+/// Aggregates token usage, cache hit inputs, cost, and latest context size from one session file.
+pub fn session_metrics(root: &Path, path: &str) -> Result<SessionMetrics, String> {
+    let reader = BufReader::new(open_session(root, path)?);
+    let mut metrics = SessionMetrics::default();
+
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) if !l.is_empty() => l,
+            _ => continue,
+        };
+        if !line.contains("\"usage\"")
+            && !line.contains("\"type\":\"title\"")
+            && !line.contains("\"type\":\"session\"")
+            && !line.contains("\"type\":\"model_change\"")
+        {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        match kind {
+            "title" => {
+                if let Some(title) = value.get("title").and_then(|v| v.as_str()) {
+                    if !title.trim().is_empty() {
+                        metrics.title = Some(title.trim().to_string());
+                    }
+                }
+            }
+            "session" => {
+                if let Some(cwd) = value.get("cwd").and_then(|v| v.as_str()) {
+                    if !cwd.trim().is_empty() {
+                        metrics.cwd = Some(cwd.trim().to_string());
+                    }
+                }
+                if metrics.title.is_none() {
+                    if let Some(title) = value.get("title").and_then(|v| v.as_str()) {
+                        if !title.trim().is_empty() {
+                            metrics.title = Some(title.trim().to_string());
+                        }
+                    }
+                }
+            }
+            "model_change" => {
+                if let Some(model) = value.get("model").and_then(|v| v.as_str()) {
+                    metrics.model = Some(model.to_string());
+                }
+            }
+            "model_usage" => {
+                if let Some(usage) = value.get("usage") {
+                    let (input, cache_read, cache_write) = add_usage(&mut metrics, usage);
+                    if metrics.last_prompt_tokens.is_none() && (input + cache_read + cache_write) > 0 {
+                        metrics.last_prompt_tokens = Some(input + cache_read + cache_write);
+                    }
+                }
+            }
+            "message" => {
+                let Some(message) = value.get("message") else { continue };
+                if message.get("role").and_then(|v| v.as_str()) != Some("assistant") {
+                    continue;
+                }
+                if let Some(model) = message.get("model").and_then(|v| v.as_str()) {
+                    let provider = message.get("provider").and_then(|v| v.as_str());
+                    metrics.model = Some(match provider {
+                        Some(p) if !p.is_empty() && !model.contains('/') => format!("{p}/{model}"),
+                        _ => model.to_string(),
+                    });
+                }
+                if message.get("stopReason").and_then(|v| v.as_str()) == Some("stop") {
+                    metrics.turn_count += 1;
+                }
+                if let Some(usage) = message.get("usage") {
+                    let (input, cache_read, cache_write) = add_usage(&mut metrics, usage);
+                    let snap = message
+                        .get("contextSnapshot")
+                        .and_then(|s| s.get("promptTokens"))
+                        .and_then(|v| v.as_u64());
+                    let prompt = snap.unwrap_or(input + cache_read + cache_write);
+                    if prompt > 0 {
+                        metrics.last_prompt_tokens = Some(prompt);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(metrics)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,6 +959,74 @@ mod tests {
         let line = r#"{"type":"custom","customType":"mochi-bridge-state","data":{"v":1,"state":"tool","turn":2,"at":1796446610000},"id":"t2","parentId":"p1","timestamp":"2026-12-05T04:56:50.000Z"}"#;
         let events = events_from_line(line);
         assert_eq!(events[0].text, "tool tool");
+    }
+
+    #[test]
+    fn tool_results_are_one_event_with_identity() {
+        let line = r#"{"type":"message","message":{"role":"toolResult","toolCallId":"call-1","toolName":"read","content":[{"type":"text","text":"line one"},{"type":"text","text":"line two"}],"isError":false}}"#;
+        let events = events_from_line(line);
+        assert_eq!(events.len(), 1, "one result message must not become one row per line");
+        assert_eq!(events[0].kind, "tool_result");
+        assert_eq!(events[0].text, "line one\nline two");
+        assert_eq!(events[0].id.as_deref(), Some("call-1"));
+        assert_eq!(events[0].name.as_deref(), Some("read"));
+        assert_eq!(events[0].status.as_deref(), Some("completed"));
+    }
+
+    #[test]
+    fn model_and_thinking_changes_reach_the_timeline() {
+        let model = events_from_line(r#"{"type":"model_change","model":"two/model-b"}"#);
+        assert_eq!(model.len(), 1);
+        assert_eq!(model[0].kind, "config");
+        assert_eq!(model[0].name.as_deref(), Some("model"));
+        assert_eq!(model[0].text, "two/model-b");
+
+        let level = events_from_line(
+            r#"{"type":"thinking_level_change","thinkingLevel":"high"}"#,
+        );
+        assert_eq!(level.len(), 1);
+        assert_eq!(level[0].kind, "config");
+        assert_eq!(level[0].name.as_deref(), Some("thinking"));
+        assert_eq!(level[0].text, "high");
+    }
+
+    #[test]
+    fn session_config_reads_the_last_model_and_thinking() {
+        let dir = std::env::temp_dir().join("mochi-session-config-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"type":"model_change","model":"one/model-a"}"#, "\n",
+                r#"{"type":"thinking_level_change","thinkingLevel":"low"}"#, "\n",
+                r#"{"type":"model_change","model":"two/model-b"}"#, "\n",
+                r#"{"type":"thinking_level_change","thinkingLevel":"high"}"#, "\n",
+            ),
+        )
+        .unwrap();
+        let config = session_config(&dir, path.to_str().unwrap()).unwrap();
+        assert_eq!(config.model.as_deref(), Some("two/model-b"));
+        assert_eq!(config.thinking.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn thinking_blocks_use_the_omp_field() {
+        let line = r#"{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"weigh the options","thinkingSignature":"reasoning_content"}]}}"#;
+        let events = events_from_line(line);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "thought");
+        assert_eq!(events[0].text, "weigh the options");
+    }
+
+    #[test]
+    fn tool_calls_keep_their_call_id() {
+        let line = r#"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"call-2","name":"bash","arguments":{"command":"ls"}}]}}"#;
+        let events = events_from_line(line);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "tool");
+        assert_eq!(events[0].id.as_deref(), Some("call-2"));
+        assert_eq!(events[0].name.as_deref(), Some("bash"));
     }
 
     #[test]

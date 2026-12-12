@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef } from 'preact/hooks'
 import { marked } from 'marked'
-import hljs from 'highlight.js/lib/common'
+import { hljsNow, loadHljs, type Hljs } from './hljs'
 
 marked.use({ gfm: true, breaks: true })
 
@@ -32,18 +32,30 @@ export function Markdown(props: { text: string; class?: string }) {
   useEffect(() => {
     const root = ref.current
     if (!root) return
-    for (const block of root.querySelectorAll('pre code')) {
-      if (block.dataset.highlighted) continue
-      try {
-        hljs.highlightElement(block as HTMLElement)
-        block.dataset.highlighted = '1'
-      } catch {
-        /* unknown language: leave the plain block */
+    let cancelled = false
+    const highlight = (hljs: Hljs) => {
+      if (cancelled || !root.isConnected) return
+      for (const block of root.querySelectorAll<HTMLElement>('pre code')) {
+        if (block.dataset.highlighted) continue
+        try {
+          hljs.highlightElement(block)
+          block.dataset.highlighted = '1'
+        } catch {
+          /* unknown language: leave the plain block */
+        }
       }
     }
     for (const link of root.querySelectorAll('a')) {
       link.setAttribute('target', '_blank')
       link.setAttribute('rel', 'noreferrer noopener')
+    }
+    // grammars are loaded on idle, so by now they are usually here; when they are not, the
+    // block paints plain and is highlighted the moment they land (same as before, just later)
+    const ready = hljsNow()
+    if (ready) highlight(ready)
+    else void loadHljs().then(highlight).catch(() => {})
+    return () => {
+      cancelled = true
     }
   }, [html])
 

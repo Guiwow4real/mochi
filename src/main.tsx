@@ -16,6 +16,7 @@ import { applyTokens, buildPalette, setAccent } from './design/palette'
 import { readSetting } from './app/memory'
 import { initFx } from './app/fx'
 import { mark, watchLongTasks } from './app/diag'
+import { preloadHljs } from './app/hljs'
 
 /**
  * Tokens are a boot concern, not a screen concern: every route needs them, and a screen that
@@ -41,10 +42,20 @@ let routeEpoch = 0
 
 /** Chat is the product; settings and the design fixture are separate pages. */
 function Routed() {
-  if (location.hash.startsWith('#/settings')) return <Settings />
-  if (location.hash.startsWith('#/extensions')) return <Extensions />
-  // the epoch makes `#/` a valid remount target when the hash itself is unchanged
-  return <Workspace key={`${location.hash}#${routeEpoch}`} />
+  const page = location.hash.startsWith('#/settings') ? (
+    <Settings />
+  ) : location.hash.startsWith('#/extensions') ? (
+    <Extensions />
+  ) : (
+    <Workspace />
+  )
+  // one wrapper, one key: every route swap enters through the same short motion, and
+  // `routeEpoch` makes `/` a fresh target when "New session" is pressed again
+  return (
+    <div class="route-page" key={`${location.hash}#${routeEpoch}`}>
+      {page}
+    </div>
+  )
 }
 
 /**
@@ -72,6 +83,9 @@ async function renderRoute() {
 }
 
 watchLongTasks()
+// the syntax grammars are a third of the bundle and no first paint needs them: warm them on
+// idle so opening a session or a file never waits on a fetch
+preloadHljs()
 void renderRoute()
 window.addEventListener('hashchange', () => void renderRoute())
 // "New session" from the sidebar, Ctrl N or the palette: same launch screen, fresh even
