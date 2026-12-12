@@ -274,6 +274,8 @@ export function CommandPalette(props: {
         aria-activedescendant={visible[active] ? `pm-${visible[active].id}` : undefined}
         placeholder="Go to, run, open…"
         value={query}
+        spellcheck={false}
+        autocomplete="off"
         onInput={(e) => { setQuery((e.target as HTMLInputElement).value); setActive(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(visible.length - 1, i + 1)) }
